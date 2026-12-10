@@ -82,3 +82,45 @@ test('registered centers remain private on mobile and no false publication statu
  await expect(page.getByText('تأیید صلاحیت انجام شد')).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
+
+test('admin financial overview shows exactly six origins, unknown amounts and no private requests',async({page})=>{
+ let calls=0;page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))calls++});
+ await page.goto('/admin/finance?role=admin&balance=12345678');
+ const table=page.getByRole('region',{name:'شش منبع درآمد'}).getByRole('table');
+ await expect(table.locator('tbody tr')).toHaveCount(6);
+ for(const id of ['REV-01','REV-02','REV-03','REV-04','REV-05','REV-06'])await expect(table.getByText(id,{exact:true})).toBeVisible();
+ await expect(table.getByRole('cell',{name:'نامشخص',exact:true})).toHaveCount(6);
+ await expect(table.locator('tbody tr').last()).toContainText('شامل حق عضویت');
+ await expect(page.getByRole('main')).not.toContainText(/12345678|۲۴۸٬۰۰۰٬۰۰۰|۲۴٬۸۰۰٬۰۰۰٬۰۰۰/);
+ await page.getByRole('navigation',{name:'مسیرهای مرتبط'}).getByRole('link',{name:'صندوق‌های ترنم'}).click();
+ await expect(page.getByRole('heading',{name:'صندوق‌های ترنم',exact:true})).toBeVisible();
+ await expect(page.getByRole('region',{name:'وضعیت اتصال'})).toContainText('چهار صندوق به معنی چهار کیف پول عضو نیست');
+ await page.goBack();await expect(table.locator('tbody tr')).toHaveCount(6);
+ expect(calls).toBe(0);
+});
+test('all disconnected admin routes are unknown and no implicit support access on unknown URL',async({page})=>{
+ let calls=0;page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))calls++});
+ for(const path of ['/admin','/admin/users','/admin/appointments','/admin/prescriptions','/admin/support-institutions','/admin/access','/admin/unknown']){
+  await page.goto(path+'?subject=foreign&authorized=true');
+  await expect(page.getByRole('region',{name:'وضعیت اتصال'})).toBeVisible();
+  await expect(page.getByRole('main')).not.toContainText(/۱۲٬۸۴۰|دکتر سارا رضایی|RX-TRN|بنیاد مهرآفرین/);
+  await expect(page.locator('main input, main textarea')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'عملیات در انتظار اتصال'})).toBeDisabled();
+ }
+ expect(calls).toBe(0);
+});
+test('institution screens do not infer identity, scope, financial state or consent',async({page})=>{
+ await page.setViewportSize({width:390,height:844});let calls=0;
+ page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))calls++});
+ for(const path of ['', '/beneficiaries','/programs','/register-beneficiary','/cases','/budget','/payments','/transactions','/reports','/taranom-fund','/charity-fund','/profile','/users','/edit-profile','/invite-user','/unknown']){
+  await page.goto('/support-institution'+path+'?institution=foreign&authorized=true&balance=12345678');
+  await expect(page.getByRole('region',{name:'وضعیت اتصال'})).toBeVisible();
+  await expect(page.getByRole('region',{name:'حدود اختیار نهاد'})).toContainText('مالکیت کیف پول فرد');
+  await expect(page.locator('.figma-organization')).toContainText('نهاد احراز نشده');
+  await expect(page.locator('.figma-portal')).not.toContainText(/بنیاد مهرآفرین|مریم احمدی|CASE-TRN|۸۵۰٬۰۰۰٬۰۰۰|12345678/);
+  await expect(page.locator('main input, main textarea, main select')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'عملیات در انتظار اتصال'})).toBeDisabled();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ }
+ expect(calls).toBe(0);expect(await page.evaluate(()=>Object.keys(localStorage).length+Object.keys(sessionStorage).length)).toBe(0);
+});
