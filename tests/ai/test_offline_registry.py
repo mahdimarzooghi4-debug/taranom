@@ -246,6 +246,54 @@ class OfflineAiRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(RegistryRejected,"INVALID_PARTITION"):
             self.r.freeze_dataset(d)
 
+    def test_evaluation_metric_corruption_denies_inventory_and_exact_replay(self):
+        self.filled();self.r.evaluate_synthetic(evaluation())
+        with sqlite3.connect(self.db) as con:
+            con.execute("DROP TRIGGER no_evaluations_update")
+            con.execute("UPDATE evaluations SET mse='0'")
+        for operation in (lambda:self.r.read_inventory("test:tenant-a"),
+                          lambda:self.r.evaluate_synthetic(evaluation())):
+            with self.assertRaisesRegex(RegistryRejected,"EVALUATION_EVIDENCE_INTEGRITY_CHANGED"):
+                operation()
+
+    def test_evaluation_evidence_corruption_denies_inventory_and_replay(self):
+        self.filled();self.r.evaluate_synthetic(evaluation())
+        with sqlite3.connect(self.db) as con:
+            con.execute("DROP TRIGGER no_evaluations_update")
+            con.execute("UPDATE evaluations SET evidence_json='[]'")
+        for operation in (lambda:self.r.read_inventory("test:tenant-a"),
+                          lambda:self.r.evaluate_synthetic(evaluation())):
+            with self.assertRaisesRegex(RegistryRejected,"EVALUATION_EVIDENCE_INTEGRITY_CHANGED"):
+                operation()
+
+    def test_rehashed_evaluation_training_source_cannot_enter_inventory(self):
+        from ai.taranom_internal.registry import _hash,_canonical
+        self.filled();self.r.evaluate_synthetic(evaluation())
+        with sqlite3.connect(self.db) as con:
+            con.execute("DROP TRIGGER no_evaluations_update")
+            rows=json.loads(con.execute("SELECT evidence_json FROM evaluations").fetchone()[0])
+            rows[0]["source_ref"]="test:source-1"
+            con.execute("UPDATE evaluations SET evidence_json=?,observations_sha=?",
+                        (_canonical(rows),_hash(rows)))
+        with self.assertRaisesRegex(RegistryRejected,"EVALUATION_EVIDENCE_INTEGRITY_CHANGED"):
+            self.r.read_inventory("test:tenant-a")
+
+    def test_inventory_uses_one_transaction_for_all_subprojections(self):
+        from contextlib import contextmanager
+        self.filled();self.r.evaluate_synthetic(evaluation())
+        original=OfflineRegistry.transaction
+        count=[]
+        @contextmanager
+        def tracked(registry):
+            count.append(1)
+            with original(registry) as con:
+                yield con
+        with patch.object(OfflineRegistry,"transaction",tracked):
+            result=self.r.read_inventory("test:tenant-a")
+        self.assertEqual(1,len(count))
+        self.assertEqual(1,len(result["evaluations"]))
+        self.assertFalse(result["production_allowed"])
+
     def test_technical_policy_retains_no_external_ai_dependency(self):
         import inspect
         import ai.taranom_internal.registry as reg

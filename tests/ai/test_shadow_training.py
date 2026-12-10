@@ -147,6 +147,54 @@ class ShadowLearnerTests(unittest.TestCase):
     for operation in (lambda:fit(self.r,train()),lambda:compare(self.r,bench())):
         with self.assertRaisesRegex(RegistryRejected,"MANIFEST_INTEGRITY_CHANGED"):
             operation()
+ def test_benchmark_evidence_is_persisted_and_append_only(self):
+    self.trained();compare(self.r,bench())
+    from ai.taranom_internal.registry import _hash
+    with sqlite3.connect(self.path) as con:
+        raw,digest=con.execute("SELECT evidence_json,evidence_sha FROM shadow_benchmark_evidence").fetchone()
+        packet=json.loads(raw)
+        self.assertEqual(digest,_hash(packet))
+        self.assertEqual("test:train",packet["training_ref"])
+        self.assertEqual(["test:s3"],[row["source_ref"] for row in packet["samples"]])
+        with self.assertRaises(sqlite3.IntegrityError):
+            con.execute("DELETE FROM shadow_benchmark_evidence")
+    self.assertEqual("REPLAY_SHADOW_DIAGNOSTIC",compare(self.r,bench())["status"])
+ def test_corrupted_benchmark_metrics_fail_inventory_and_replay(self):
+    self.trained();compare(self.r,bench())
+    with sqlite3.connect(self.path) as con:
+        con.execute("DROP TRIGGER shadow_benchmarks_no_update")
+        con.execute("UPDATE shadow_benchmarks SET shadow_mse='1'")
+    for operation in (lambda:compare(self.r,bench()),lambda:self.r.read_inventory("test:team")):
+        with self.assertRaisesRegex(RegistryRejected,"BENCHMARK_EVIDENCE_INTEGRITY_CHANGED"):
+            operation()
+ def test_missing_benchmark_evidence_is_not_recreated_by_replay(self):
+    self.trained();compare(self.r,bench())
+    with sqlite3.connect(self.path) as con:
+        con.execute("DROP TRIGGER shadow_benchmark_evidence_no_delete")
+        con.execute("DELETE FROM shadow_benchmark_evidence")
+    for operation in (lambda:compare(self.r,bench()),lambda:self.r.read_inventory("test:team")):
+        with self.assertRaisesRegex(RegistryRejected,"BENCHMARK_EVIDENCE_MISSING"):
+            operation()
+    with sqlite3.connect(self.path) as con:
+        self.assertEqual(0,con.execute("SELECT COUNT(*) FROM shadow_benchmark_evidence").fetchone()[0])
+ def test_rehashed_benchmark_packet_with_foreign_scope_is_denied(self):
+    self.trained();compare(self.r,bench())
+    from ai.taranom_internal.registry import _canonical,_hash
+    with sqlite3.connect(self.path) as con:
+        con.execute("DROP TRIGGER shadow_benchmark_evidence_no_update")
+        packet=json.loads(con.execute("SELECT evidence_json FROM shadow_benchmark_evidence").fetchone()[0])
+        packet["tenant"]="test:other"
+        con.execute("UPDATE shadow_benchmark_evidence SET evidence_json=?,evidence_sha=?",(_canonical(packet),_hash(packet)))
+    for operation in (lambda:compare(self.r,bench()),lambda:self.r.read_inventory("test:team")):
+        with self.assertRaisesRegex(RegistryRejected,"BENCHMARK_EVIDENCE_INTEGRITY_CHANGED"):
+            operation()
+ def test_shadow_artifact_corruption_blocks_inventory(self):
+    self.trained()
+    with sqlite3.connect(self.path) as con:
+        con.execute("DROP TRIGGER shadow_training_runs_no_update")
+        con.execute("UPDATE shadow_training_runs SET artifact_json='{}'")
+    with self.assertRaisesRegex(RegistryRejected,"ARTIFACT_TAMPERING_DETECTED"):
+        self.r.read_inventory("test:team")
  def test_missing_human_authority_rejected_by_schema(self):
     self.dataset();x=train();x["approveProduction"]=True
     with self.assertRaisesRegex(RegistryRejected,"EXACT_METADATA_SCHEMA"):

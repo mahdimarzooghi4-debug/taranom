@@ -165,9 +165,12 @@ def guard_manifest(conn,tenant,manifest):
             "real_training_allowed":False}
 
 def read_summary(registry:OfflineRegistry,tenant):
-    tenant=_ref(tenant)
     with registry.transaction() as conn:
-        known,position=states(conn,tenant)
+        return summary_in_transaction(conn,tenant)
+
+def summary_in_transaction(conn,tenant):
+    tenant=_ref(tenant)
+    known,position=states(conn,tenant)
     return {"tenant":tenant,"recorded_test_source_count":len(known),
             "retired_test_source_count":sum(v["retired"] for v in known.values()),
             "latest_event_sha256":position[1],

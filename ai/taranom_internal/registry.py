@@ -132,6 +132,51 @@ def _metric_number(value):
         raise RegistryRejected("UNBOUNDED_NUMERIC_OBSERVATION")
     return d
 
+def evaluation_samples(samples):
+    if type(samples) is not list or not 1<=len(samples)<=MAX_OBSERVATIONS:
+        raise RegistryRejected("SYNTHETIC_EVALUATION_SAMPLES_REQUIRED")
+    rows=[];seen=set()
+    for entry in samples:
+        _mapping(entry,("source_ref","observed","predicted"))
+        source=_ref(entry["source_ref"])
+        if source in seen:
+            raise RegistryRejected("DUPLICATE_EVALUATION_SOURCE")
+        seen.add(source)
+        rows.append((source,_metric_number(entry["observed"]),_metric_number(entry["predicted"])))
+    rows.sort(key=lambda x:x[0])
+    evidence=[{"source_ref":s,"observed":str(o),"predicted":str(p)} for s,o,p in rows]
+    with localcontext() as context:
+        context.prec=80
+        errors=[o-p for _,o,p in rows]
+        mse=sum((x*x for x in errors),Decimal(0))/len(errors)
+        mae=sum((abs(x) for x in errors),Decimal(0))/len(errors)
+    return seen,evidence,(format(mse,'f'),format(mae,'f'))
+
+def read_evaluation(con,tenant,ref):
+    row=con.execute("""SELECT model_ref,version_ref,dataset_ref,request_ref,
+        observations_sha,mse,mae,evidence_json,status FROM evaluations
+        WHERE tenant=? AND evaluation_ref=?""",(tenant,ref)).fetchone()
+    if not row:
+        raise RegistryRejected("EVALUATION_EVIDENCE_MISSING")
+    model,version,dataset,request,digest,mse,mae,raw,status=row
+    for value in (tenant,ref,model,version,dataset,request):_ref(value)
+    _digest(digest)
+    registered=read_registered_model(con,tenant,model,version)
+    if registered["dataset_ref"]!=dataset:
+        raise RegistryRejected("MODEL_DATASET_LINEAGE_MISMATCH")
+    _,manifest=read_frozen_manifest(con,tenant,dataset)
+    try:
+        seen,evidence,metrics=evaluation_samples(json.loads(raw))
+        expected={s["source_ref"] for s in manifest["sources"]
+                  if s["partition"]=="INDEPENDENT_EVALUATION"}
+        if (seen!=expected or raw!=_canonical(evidence) or digest!=_hash(evidence)
+            or (mse,mae)!=metrics or status!="SYNTHETIC_DIAGNOSTIC_ONLY"):
+            raise RegistryRejected("EVALUATION_EVIDENCE_INTEGRITY_CHANGED")
+    except (ValueError,TypeError,ArithmeticError,RecursionError) as exc:
+        raise RegistryRejected("EVALUATION_EVIDENCE_INTEGRITY_CHANGED") from exc
+    return {"evaluation_ref":ref,"model_ref":model,"version_ref":version,
+            "mse":mse,"mae":mae,"status":status},evidence
+
 def _open(database):
     if os.environ.get("TARANOM_AI_OFFLINE_TEST_ONLY")!=OFFLINE:
         raise RegistryRejected("EPHEMERAL_AI_TEST_MODE_REQUIRED")
@@ -293,23 +338,9 @@ class OfflineRegistry:
                           "dataset_ref","request_ref","samples"))
         for key in ("tenant","evaluation_ref","model_ref","version_ref","dataset_ref","request_ref"):
             _ref(c[key])
-        if type(c["samples"]) is not list or not 1<=len(c["samples"])<=MAX_OBSERVATIONS:
-            raise RegistryRejected("SYNTHETIC_EVALUATION_SAMPLES_REQUIRED")
-        rows=[]
-        seen=set()
-        for entry in c["samples"]:
-            _mapping(entry,("source_ref","observed","predicted"))
-            source=_ref(entry["source_ref"])
-            if source in seen:
-                raise RegistryRejected("DUPLICATE_EVALUATION_SOURCE")
-            seen.add(source)
-            observed=_metric_number(entry["observed"])
-            predicted=_metric_number(entry["predicted"])
-            rows.append((source,observed,predicted))
-        rows.sort(key=lambda x:x[0])
-        evidence=[{"source_ref":s,"observed":str(o),"predicted":str(p)}
-                  for s,o,p in rows]
+        seen,evidence,metrics=evaluation_samples(c["samples"])
         fingerprint=_hash(evidence)
+        mse_s,mae_s=metrics
         with self.transaction() as con:
             model=read_registered_model(con,c["tenant"],c["model_ref"],c["version_ref"])
             if model["dataset_ref"]!=c["dataset_ref"]:
@@ -329,17 +360,13 @@ class OfflineRegistry:
                 if old[:5]!=(c["evaluation_ref"],c["model_ref"],c["version_ref"],
                             c["dataset_ref"],fingerprint):
                     raise RegistryRejected("CONFLICTING_EVALUATION_REQUEST_REPLAY")
-                return self._eval_result(c["evaluation_ref"],old[5],old[6],True)
+                saved,saved_evidence=read_evaluation(con,c["tenant"],c["evaluation_ref"])
+                if saved_evidence!=evidence or (saved["mse"],saved["mae"])!=metrics:
+                    raise RegistryRejected("EVALUATION_EVIDENCE_INTEGRITY_CHANGED")
+                return self._eval_result(c["evaluation_ref"],mse_s,mae_s,True)
             if con.execute("SELECT 1 FROM evaluations WHERE tenant=? AND evaluation_ref=?",
                            (c["tenant"],c["evaluation_ref"])).fetchone():
                 raise RegistryRejected("EVALUATION_VERSION_ALREADY_RECORDED")
-            with localcontext() as context:
-                context.prec=80
-                errors=[o-p for _,o,p in rows]
-                mse=sum((x*x for x in errors),Decimal(0))/len(errors)
-                mae=sum((abs(x) for x in errors),Decimal(0))/len(errors)
-                mse_s=format(mse,'f')
-                mae_s=format(mae,'f')
             con.execute("""INSERT INTO evaluations VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                         (c["tenant"],c["evaluation_ref"],c["model_ref"],c["version_ref"],
                          c["dataset_ref"],c["request_ref"],fingerprint,
@@ -368,16 +395,13 @@ class OfflineRegistry:
                 models.append({"model_ref":m,"version_ref":v,"dataset_ref":claim["dataset_ref"],
                                "adapter_ref":claim["adapter_ref"],"artifact_sha256":claim["artifact_sha256"],
                                "status":"UNVERIFIED_OFFLINE","inference_supported":False})
-            evaluations=[{"evaluation_ref":e,"model_ref":m,"version_ref":v,
-                          "mse":mse,"mae":mae,"status":s}
-                         for e,m,v,mse,mae,s in con.execute("""SELECT evaluation_ref,
-                           model_ref,version_ref,mse,mae,status
-                           FROM evaluations WHERE tenant=? ORDER BY evaluation_ref""",
-                           (tenant,))]
-        from .training import inventory
-        from .provenance import read_summary
-        shadow=inventory(self,tenant)
-        provenance=read_summary(self,tenant)
+            evaluations=[read_evaluation(con,tenant,e)[0]
+                         for (e,) in con.execute("""SELECT evaluation_ref FROM evaluations
+                            WHERE tenant=? ORDER BY evaluation_ref""",(tenant,))]
+            from .training import inventory_in_transaction
+            from .provenance import summary_in_transaction
+            shadow=inventory_in_transaction(con,tenant)
+            provenance=summary_in_transaction(con,tenant)
         return {"tenant":tenant,"datasets":datasets,"model_versions":models,
                 "evaluations":evaluations,**shadow,"source_provenance":provenance,"stage_admission":"DENIED",
                 "production_allowed":False,"training_allowed":False,
