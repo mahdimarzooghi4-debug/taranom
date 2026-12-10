@@ -15,10 +15,36 @@ async function api<T>(path:string, init:RequestInit={}):Promise<T>{
   if(!response.ok) throw new TaranomApiError(response.status,response.status===401?'نشست ورود معتبر نیست یا منقضی شده است.':response.status===403?'برای این مرکز دسترسی فعال ندارید.':response.status===409?'اطلاعات برنامه تغییر کرده؛ دوباره بارگذاری کنید.':'سرویس نوبت‌دهی پاسخ '+response.status+' داد.');
   return await response.json() as T;
 }
-export const getAppointmentScopes=()=>api<{appointmentScopes:CenterScope[]}>('/api/v1/me/appointment-scopes');
-export const getCenterSchedule=(centerRef:string)=>api<CenterSchedule>('/api/v1/centers/'+encodeURIComponent(centerRef)+'/appointment-slots');
-export const getCenterAppointments=(centerRef:string)=>api<CenterAppointments>('/api/v1/centers/'+encodeURIComponent(centerRef)+'/appointments');
-export const defineCenterSlot=(centerRef:string,payload:{requestId:string;expectedRevision:number;slotRef:string;doctorRef:string;startsAt:string;endsAt:string})=>api('/api/v1/centers/'+encodeURIComponent(centerRef)+'/appointment-slots',{method:'POST',body:JSON.stringify(payload)});
+const scopeRefValid=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&v.length<=256&&!/[\u0000-\u001f\u007f]/.test(v);
+const revisionValid=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
+const instantValid=(v:unknown):v is string=>typeof v==='string'&&/(?:Z|[+-]\d\d:\d\d)$/.test(v)&&Number.isFinite(Date.parse(v));
+const slotState=(v:unknown)=>v===1||v==='Open'?'Open':v===2||v==='Booked'?'Booked':v===3||v==='Withdrawn'?'Withdrawn':null;
+const bookingState=(v:unknown)=>v===1||v==='Booked'?'Booked':v===2||v==='CancelledByMember'?'CancelledByMember':null;
+type RawSlot=Omit<AppointmentSlot,'state'>&{centerRef:string;revision:number;state:unknown};
+type RawBooking=Omit<CenterBooking,'state'>&{centerRef:string;doctorRef:string;endsAt:string;revision:number;state:unknown};
+const appointmentRoot=(center:string)=>'/api/v1/centers/'+encodeURIComponent(center);
+const validSlot=(s:RawSlot,center:string,revision:number)=>!!s&&s.centerRef===center&&scopeRefValid(s.slotRef)&&scopeRefValid(s.doctorRef)&&instantValid(s.startsAt)&&instantValid(s.endsAt)&&Date.parse(s.endsAt)>Date.parse(s.startsAt)&&revisionValid(s.revision)&&s.revision>0&&s.revision<=revision&&slotState(s.state)!==null;
+const validBooking=(b:RawBooking,center:string,revision:number)=>!!b&&b.centerRef===center&&scopeRefValid(b.bookingRef)&&scopeRefValid(b.memberRef)&&scopeRefValid(b.slotRef)&&scopeRefValid(b.doctorRef)&&instantValid(b.startsAt)&&instantValid(b.endsAt)&&Date.parse(b.endsAt)>Date.parse(b.startsAt)&&revisionValid(b.revision)&&b.revision>0&&b.revision<=revision&&bookingState(b.state)!==null;
+export async function getAppointmentScopes(signal?:AbortSignal){
+ const result=await api<{appointmentScopes:CenterScope[]}>('/api/v1/me/appointment-scopes',{signal});
+ if(!result||!Array.isArray(result.appointmentScopes)||!result.appointmentScopes.every(s=>s&&['CenterAppointmentsManage','MemberAppointmentsManage'].includes(s.capability)&&scopeRefValid(s.scopeRef)))throw new Error('پاسخ مجوز نوبت‌دهی معتبر نیست.');
+ return result;
+}
+export async function getCenterSchedule(centerRef:string,signal?:AbortSignal):Promise<CenterSchedule>{
+ const r=await api<{centerRef:string;revision:number;slots:RawSlot[]}>(appointmentRoot(centerRef)+'/appointment-slots',{signal});
+ if(!r||r.centerRef!==centerRef||!revisionValid(r.revision)||!Array.isArray(r.slots)||!r.slots.every(s=>validSlot(s,centerRef,r.revision))||new Set(r.slots.map(s=>s.slotRef)).size!==r.slots.length)throw new Error('پاسخ برنامه مرکز معتبر نیست.');
+ return {...r,slots:r.slots.map(s=>({slotRef:s.slotRef,doctorRef:s.doctorRef,startsAt:s.startsAt,endsAt:s.endsAt,state:slotState(s.state)!}))};
+}
+export async function getCenterAppointments(centerRef:string,signal?:AbortSignal):Promise<CenterAppointments>{
+ const r=await api<{centerRef:string;revision:number;appointments:RawBooking[]}>(appointmentRoot(centerRef)+'/appointments',{signal});
+ if(!r||r.centerRef!==centerRef||!revisionValid(r.revision)||!Array.isArray(r.appointments)||!r.appointments.every(b=>validBooking(b,centerRef,r.revision))||new Set(r.appointments.map(b=>b.bookingRef)).size!==r.appointments.length)throw new Error('پاسخ نوبت‌های مرکز معتبر نیست.');
+ return {...r,appointments:r.appointments.map(b=>({bookingRef:b.bookingRef,memberRef:b.memberRef,slotRef:b.slotRef,startsAt:b.startsAt,state:bookingState(b.state)!}))};
+}
+export async function defineCenterSlot(centerRef:string,payload:{requestId:string;expectedRevision:number;slotRef:string;doctorRef:string;startsAt:string;endsAt:string},signal?:AbortSignal){
+ const r=await api<{outcome:string;revision:number;slot:RawSlot;appointment:null}>(appointmentRoot(centerRef)+'/appointment-slots',{method:'POST',body:JSON.stringify(payload),signal});
+ if(!r||r.outcome!=='Applied'||r.revision!==payload.expectedRevision+1||!validSlot(r.slot,centerRef,r.revision)||r.slot.revision!==r.revision||r.slot.slotRef!==payload.slotRef||r.slot.doctorRef!==payload.doctorRef||Date.parse(r.slot.startsAt)!==Date.parse(payload.startsAt)||Date.parse(r.slot.endsAt)!==Date.parse(payload.endsAt)||slotState(r.slot.state)!=='Open'||r.appointment!==null)throw new Error('رسید ثبت ظرفیت معتبر نیست.');
+ return r;
+}
 export type DirectoryScope={capability:'CenterAccessGrantsManage'|'CenterRosterManage';scopeRef:string};
 export type CenterDraftProfile={revision:number;displayName:string;city:string};
 export type DoctorDraft={doctorRef:string;revision:number;displayName:string;specialty:string;verificationState:'UNVERIFIED_DRAFT'};
