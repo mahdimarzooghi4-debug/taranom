@@ -102,6 +102,9 @@ def read_frozen_manifest(con,tenant,ref):
             raise RegistryRejected("MANIFEST_INTEGRITY_CHANGED")
     except (TypeError,ValueError,RecursionError) as exc:
         raise RegistryRejected("MANIFEST_INTEGRITY_CHANGED") from exc
+    if ref.startswith("test:built-"):
+        from .dataset_builder import verify_built_manifest
+        verify_built_manifest(con,tenant,ref,digest,parsed)
     return digest,parsed
 
 def read_registered_model(con,tenant,model,version):
@@ -229,6 +232,36 @@ CREATE TABLE IF NOT EXISTS evaluations (
 """
 forbidden_update="UPDATE"  # Used only to name immutable triggers; never modify accepted rows.
 
+def freeze_in_transaction(con,claim):
+    c=_mapping(claim,("tenant","version_ref","purpose_ref","category_ref",
+                      "request_ref","sources"))
+    for key in ("tenant","version_ref","purpose_ref","category_ref","request_ref"):
+        _ref(c[key])
+    sources=_claims(c["sources"])
+    snapshot={k:c[k] for k in ("tenant","version_ref","purpose_ref","category_ref")}
+    snapshot["sources"]=sources
+    digest=_hash(snapshot)
+    from .provenance import guard_manifest
+    guard_manifest(con,c["tenant"],snapshot)
+    existing=con.execute("SELECT version_ref,manifest_sha FROM datasets WHERE tenant=? AND request_ref=?",
+        (c["tenant"],c["request_ref"])).fetchone()
+    if existing:
+        if existing!=(c["version_ref"],digest):
+            raise RegistryRejected("CONFLICTING_DATASET_REQUEST_REPLAY")
+        stored_digest,stored_manifest=read_frozen_manifest(con,c["tenant"],c["version_ref"])
+        if stored_digest!=digest or stored_manifest!=snapshot:
+            raise RegistryRejected("MANIFEST_INTEGRITY_CHANGED")
+        return {"status":"REPLAY_UNVERIFIED","manifest_sha256":digest,"version_ref":c["version_ref"],
+                "training_allowed":False,"production_allowed":False}
+    if con.execute("SELECT 1 FROM datasets WHERE tenant=? AND version_ref=?",
+                   (c["tenant"],c["version_ref"])).fetchone():
+        raise RegistryRejected("DATASET_VERSION_ALREADY_FROZEN")
+    con.execute("""INSERT INTO datasets VALUES (?,?,?,?,?,?,?,?)""",
+                (c["tenant"],c["version_ref"],c["purpose_ref"],c["category_ref"],
+                 digest,c["request_ref"],_canonical(snapshot),"UNVERIFIED_SYNTHETIC"))
+    return {"status":"FROZEN_UNVERIFIED","manifest_sha256":digest,"version_ref":c["version_ref"],
+            "training_allowed":False,"production_allowed":False}
+
 @dataclass(frozen=True)
 class OfflineRegistry:
     database: str
@@ -263,37 +296,15 @@ class OfflineRegistry:
         from .provenance import bootstrap as bootstrap_provenance
         bootstrap_training(self)
         bootstrap_provenance(self)
+        from .dataset_builder import bootstrap as bootstrap_builder
+        bootstrap_builder(self)
 
     def freeze_dataset(self,claim):
-        c=_mapping(claim,("tenant","version_ref","purpose_ref","category_ref",
-                          "request_ref","sources"))
-        for key in ("tenant","version_ref","purpose_ref","category_ref","request_ref"):
-            _ref(c[key])
-        sources=_claims(c["sources"])
-        snapshot={k:c[k] for k in ("tenant","version_ref","purpose_ref","category_ref")}
-        snapshot["sources"]=sources
-        digest=_hash(snapshot)
+        c=_mapping(claim,("tenant","version_ref","purpose_ref","category_ref","request_ref","sources"))
+        if _ref(c["version_ref"]).startswith("test:built-") or _ref(c["request_ref"]).startswith("test:build-"):
+            raise RegistryRejected("DATASET_BUILDER_NAMESPACE_RESERVED")
         with self.transaction() as con:
-            from .provenance import guard_manifest
-            guard_manifest(con,c["tenant"],snapshot)
-            existing=con.execute("SELECT version_ref,manifest_sha FROM datasets WHERE tenant=? AND request_ref=?",
-                (c["tenant"],c["request_ref"])).fetchone()
-            if existing:
-                if existing!=(c["version_ref"],digest):
-                    raise RegistryRejected("CONFLICTING_DATASET_REQUEST_REPLAY")
-                stored_digest,stored_manifest=read_frozen_manifest(con,c["tenant"],c["version_ref"])
-                if stored_digest!=digest or stored_manifest!=snapshot:
-                    raise RegistryRejected("MANIFEST_INTEGRITY_CHANGED")
-                return {"status":"REPLAY_UNVERIFIED","manifest_sha256":digest,"version_ref":c["version_ref"],
-                        "training_allowed":False,"production_allowed":False}
-            if con.execute("SELECT 1 FROM datasets WHERE tenant=? AND version_ref=?",
-                           (c["tenant"],c["version_ref"])).fetchone():
-                raise RegistryRejected("DATASET_VERSION_ALREADY_FROZEN")
-            con.execute("""INSERT INTO datasets VALUES (?,?,?,?,?,?,?,?)""",
-                        (c["tenant"],c["version_ref"],c["purpose_ref"],c["category_ref"],
-                         digest,c["request_ref"],_canonical(snapshot),"UNVERIFIED_SYNTHETIC"))
-        return {"status":"FROZEN_UNVERIFIED","manifest_sha256":digest,"version_ref":c["version_ref"],
-                "training_allowed":False,"production_allowed":False}
+            return freeze_in_transaction(con,claim)
 
     def register_model(self,claim):
         c=_mapping(claim,("tenant","model_ref","version_ref","dataset_ref",

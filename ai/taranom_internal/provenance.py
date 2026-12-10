@@ -173,7 +173,7 @@ def summary_in_transaction(conn,tenant):
     known,position=states(conn,tenant)
     return {"tenant":tenant,"recorded_test_source_count":len(known),
             "retired_test_source_count":sum(v["retired"] for v in known.values()),
-            "latest_event_sha256":position[1],
+            "latest_event_seq":position[0],"latest_event_sha256":position[1],
             "status":"UNVERIFIED_SYNTHETIC_CLAIMS_ONLY",
             "legal_consent_verified":False,"real_data_eligible":False,
             "production_allowed":False}
