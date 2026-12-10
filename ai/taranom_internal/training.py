@@ -6,7 +6,7 @@ clinical model selection, inference/runtime, real consent or release approval.
 """
 from decimal import Decimal, localcontext
 import json
-from .registry import OfflineRegistry,RegistryRejected,_ref,_mapping,_hash,_canonical,_metric_number,_open,MAX_OBSERVATIONS
+from .registry import OfflineRegistry,RegistryRejected,_ref,_mapping,_hash,_canonical,_metric_number,_open,MAX_OBSERVATIONS,read_frozen_manifest,read_registered_model
 
 ALGORITHM="TEST_ONLY_UNIVARIATE_OLS_V1"
 DDL="""
@@ -53,12 +53,7 @@ def sample_rows(samples):
     return rows,_hash(evidence)
 
 def dataset(con,tenant,ref):
-    row=con.execute("SELECT manifest_sha,manifest_json FROM datasets WHERE tenant=? AND version_ref=?",
-                    (tenant,ref)).fetchone()
-    if not row:raise RegistryRejected("FROZEN_DATASET_NOT_FOUND")
-    parsed=json.loads(row[1])
-    if row[0]!=_hash(parsed):raise RegistryRejected("MANIFEST_INTEGRITY_CHANGED")
-    return row[0],parsed
+    return read_frozen_manifest(con,tenant,ref)
 
 def partition(manifest,category):
     return {s["source_ref"] for s in manifest["sources"] if s["partition"]==category}
@@ -108,6 +103,13 @@ def fit(registry,claim):
             if old!=(c["training_ref"],c["model_ref"],c["version_ref"],
                      c["dataset_ref"],input_sha,artifact_sha):
                 raise RegistryRejected("CONFLICTING_SHADOW_TRAIN_REPLAY")
+            stored=con.execute("""SELECT artifact_json FROM shadow_training_runs
+                WHERE tenant=? AND training_ref=?""",(c["tenant"],c["training_ref"])).fetchone()
+            if not stored or stored[0]!=_canonical(artifact):
+                raise RegistryRejected("ARTIFACT_TAMPERING_DETECTED")
+            registered=read_registered_model(con,c["tenant"],c["model_ref"],c["version_ref"])
+            if (registered["dataset_ref"],registered["adapter_ref"],registered["artifact_sha256"],registered["request_ref"])!=(c["dataset_ref"],"test:offline-ols-v1",artifact_sha,c["request_ref"]):
+                raise RegistryRejected("SHADOW_MODEL_REGISTRY_MISMATCH")
             return training_result(c["training_ref"],artifact_sha,True)
         if con.execute("SELECT 1 FROM shadow_training_runs WHERE tenant=? AND training_ref=?",
                        (c["tenant"],c["training_ref"])).fetchone():
@@ -153,10 +155,8 @@ def compare(registry,claim):
             raise RegistryRejected("STALE_SHADOW_DATASET")
         from .provenance import guard_manifest
         guard_manifest(con,c["tenant"],manifest)
-        model=con.execute("""SELECT artifact_sha FROM model_versions
-          WHERE tenant=? AND model_ref=? AND version_ref=?""",
-          (c["tenant"],model_ref,version_ref)).fetchone()
-        if not model or model[0]!=digest:
+        model=read_registered_model(con,c["tenant"],model_ref,version_ref)
+        if (model["dataset_ref"],model["adapter_ref"],model["artifact_sha256"])!=(dataset_ref,"test:offline-ols-v1",digest):
             raise RegistryRejected("SHADOW_MODEL_REGISTRY_MISMATCH")
         if {r[0] for r in rows}!=partition(manifest,"INDEPENDENT_EVALUATION"):
             raise RegistryRejected("HELD_OUT_PARTITION_MISMATCH")

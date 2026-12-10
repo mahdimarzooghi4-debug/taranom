@@ -122,6 +122,31 @@ class ShadowLearnerTests(unittest.TestCase):
  def test_exact_replay_benchmark(self):
     self.trained();compare(self.r,bench())
     self.assertEqual("REPLAY_SHADOW_DIAGNOSTIC",compare(self.r,bench())["status"])
+ def test_corrupted_artifact_replay_is_not_accepted(self):
+    self.trained()
+    with sqlite3.connect(self.path) as con:
+        con.execute("DROP TRIGGER shadow_training_runs_no_update")
+        con.execute("UPDATE shadow_training_runs SET artifact_json='{}'")
+    with self.assertRaisesRegex(RegistryRejected,"ARTIFACT_TAMPERING_DETECTED"):
+        fit(self.r,train())
+    with self.assertRaisesRegex(RegistryRejected,"ARTIFACT_TAMPERING_DETECTED"):
+        compare(self.r,bench())
+ def test_model_registry_tamper_blocks_fit_replay_and_comparison(self):
+    self.trained()
+    with sqlite3.connect(self.path) as con:
+        con.execute("DROP TRIGGER no_model_versions_update")
+        con.execute("UPDATE model_versions SET adapter_ref='test:forged-adapter'")
+    for operation in (lambda:fit(self.r,train()),lambda:compare(self.r,bench())):
+        with self.assertRaisesRegex(RegistryRejected,"MODEL_REGISTRY_INTEGRITY_CHANGED"):
+            operation()
+ def test_dataset_scope_tamper_blocks_training_and_comparison(self):
+    self.trained()
+    with sqlite3.connect(self.path) as con:
+        con.execute("DROP TRIGGER no_datasets_update")
+        con.execute("UPDATE datasets SET purpose_ref='test:forged-purpose'")
+    for operation in (lambda:fit(self.r,train()),lambda:compare(self.r,bench())):
+        with self.assertRaisesRegex(RegistryRejected,"MANIFEST_INTEGRITY_CHANGED"):
+            operation()
  def test_missing_human_authority_rejected_by_schema(self):
     self.dataset();x=train();x["approveProduction"]=True
     with self.assertRaisesRegex(RegistryRejected,"EXACT_METADATA_SCHEMA"):

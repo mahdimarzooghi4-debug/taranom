@@ -179,6 +179,73 @@ class OfflineAiRegistryTests(unittest.TestCase):
         p=subprocess.run(cmd,text=True,capture_output=True,check=False)
         self.assertEqual(2,p.returncode)
         self.assertEqual("DENIED",json.loads(p.stdout)["status"])
+    def test_tampered_frozen_manifest_denied_by_replay_registration_evaluation_inventory(self):
+        self.filled()
+        with sqlite3.connect(self.db) as con:
+            con.execute("DROP TRIGGER no_datasets_update")
+            raw=con.execute("SELECT manifest_json FROM datasets").fetchone()[0]
+            modified=json.loads(raw)
+            modified["sources"][0]["source_sha256"]="C"*64
+            con.execute("UPDATE datasets SET manifest_json=?",(json.dumps(modified),))
+        for operation in (lambda:self.r.freeze_dataset(dataset()),
+                          lambda:self.r.register_model(model()),
+                          lambda:self.r.evaluate_synthetic(evaluation()),
+                          lambda:self.r.read_inventory("test:tenant-a")):
+            with self.assertRaisesRegex(RegistryRejected,"MANIFEST_INTEGRITY_CHANGED"):
+                operation()
+        with sqlite3.connect(self.db) as con:
+            self.assertEqual(0,con.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0])
+            self.assertEqual(1,con.execute("SELECT COUNT(*) FROM model_versions").fetchone()[0])
+
+    def test_rehashed_manifest_wrong_scope_or_leaking_subject_still_denied(self):
+        from ai.taranom_internal.registry import _hash,_canonical
+        self.filled()
+        with sqlite3.connect(self.db) as con:
+            con.execute("DROP TRIGGER no_datasets_update")
+            original=json.loads(con.execute("SELECT manifest_json FROM datasets").fetchone()[0])
+        for kind in ("scope","subject","noncanonical"):
+            changed=copy.deepcopy(original)
+            if kind=="scope":changed["purpose_ref"]="test:other-purpose"
+            if kind=="subject":changed["sources"][1]["subject_ref"]=changed["sources"][0]["subject_ref"]
+            raw=json.dumps(changed) if kind=="noncanonical" else _canonical(changed)
+            with sqlite3.connect(self.db) as con:
+                con.execute("UPDATE datasets SET manifest_json=?,manifest_sha=?", (raw,_hash(changed)))
+            with self.assertRaisesRegex(RegistryRejected,"MANIFEST_INTEGRITY_CHANGED"):
+                self.r.evaluate_synthetic(evaluation())
+
+    def test_changed_model_metadata_denies_evaluation_replay_and_inventory(self):
+        self.filled()
+        with sqlite3.connect(self.db) as con:
+            con.execute("DROP TRIGGER no_model_versions_update")
+            con.execute("UPDATE model_versions SET adapter_ref='test:forged-adapter'")
+        for operation in (lambda:self.r.register_model(model()),
+                          lambda:self.r.evaluate_synthetic(evaluation()),
+                          lambda:self.r.read_inventory("test:tenant-a")):
+            with self.assertRaisesRegex(RegistryRejected,"MODEL_REGISTRY_INTEGRITY_CHANGED"):
+                operation()
+
+    def test_retired_source_blocks_new_model_registration_and_replay_but_not_historical_inventory(self):
+        from ai.taranom_internal.provenance import register,retire
+        for i,source in enumerate(dataset()["sources"]):
+            register(self.r,{"tenant":"test:tenant-a","request_ref":f"test:claim-{i}","source":source})
+        self.filled()
+        retire(self.r,{"tenant":"test:tenant-a","request_ref":"test:retire",
+                       "source_ref":"test:source-1","reason_ref":"test:fixture-reason"})
+        for operation in (lambda:self.r.register_model(model()),
+                          lambda:self.r.register_model(dict(model(),version_ref="test:new-model",request_ref="test:new-request")),
+                          lambda:self.r.evaluate_synthetic(evaluation())):
+            with self.assertRaisesRegex(RegistryRejected,"PROVENANCE_SOURCE_RETIRED"):
+                operation()
+        history=self.r.read_inventory("test:tenant-a")
+        self.assertEqual(1,len(history["model_versions"]))
+        self.assertFalse(history["production_allowed"])
+        self.assertFalse(history["training_allowed"])
+
+    def test_nonstring_partition_fails_with_typed_denial(self):
+        d=dataset();d["sources"][0]["partition"]=[]
+        with self.assertRaisesRegex(RegistryRejected,"INVALID_PARTITION"):
+            self.r.freeze_dataset(d)
+
     def test_technical_policy_retains_no_external_ai_dependency(self):
         import inspect
         import ai.taranom_internal.registry as reg

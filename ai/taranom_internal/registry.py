@@ -59,7 +59,7 @@ def _claims(sources):
                    "claimed_consent_ref","claimed_rights_review_ref"))
         src=_ref(s["source_ref"])
         subject=_ref(s["subject_ref"])
-        if s["partition"] not in PARTITIONS or type(s["partition"]) is not str:
+        if type(s["partition"]) is not str or s["partition"] not in PARTITIONS:
             raise RegistryRejected("INVALID_PARTITION")
         _digest(s["source_sha256"])
         _ref(s["claimed_consent_ref"])
@@ -74,6 +74,52 @@ def _claims(sources):
     if members["TRAINING"] & members["INDEPENDENT_EVALUATION"]:
         raise RegistryRejected("SUBJECT_OVERLAP_TRAINING_EVALUATION")
     return sorted(accepted,key=lambda x:x["source_ref"])
+
+def read_frozen_manifest(con,tenant,ref):
+    """Validate persisted identity, schema, canonical form and exact digest.
+
+    Historical inventory may read retired manifests; any consumption must also
+    call guard_manifest in the same transaction. This is a checksum, not a
+    signature or protection from a privileged full database rewrite.
+    """
+    tenant=_ref(tenant);ref=_ref(ref)
+    row=con.execute("""SELECT purpose_ref,category_ref,manifest_sha,manifest_json,
+        status,request_ref FROM datasets WHERE tenant=? AND version_ref=?""",
+        (tenant,ref)).fetchone()
+    if not row:
+        raise RegistryRejected("FROZEN_DATASET_NOT_FOUND")
+    purpose,category,digest,raw,status,request=row
+    try:
+        _ref(purpose);_ref(category);_ref(request);_digest(digest)
+        parsed=json.loads(raw)
+        _mapping(parsed,("tenant","version_ref","purpose_ref","category_ref","sources"))
+        if (parsed["tenant"],parsed["version_ref"],parsed["purpose_ref"],parsed["category_ref"])!=(tenant,ref,purpose,category):
+            raise RegistryRejected("MANIFEST_SCOPE_MISMATCH")
+        normalized=_claims(parsed["sources"])
+        if parsed["sources"]!=normalized or raw!=_canonical(parsed):
+            raise RegistryRejected("MANIFEST_CANONICAL_FORM_CHANGED")
+        if status!="UNVERIFIED_SYNTHETIC" or digest!=_hash(parsed):
+            raise RegistryRejected("MANIFEST_INTEGRITY_CHANGED")
+    except (TypeError,ValueError,RecursionError) as exc:
+        raise RegistryRejected("MANIFEST_INTEGRITY_CHANGED") from exc
+    return digest,parsed
+
+def read_registered_model(con,tenant,model,version):
+    """Verify metadata fingerprint including stored request and dataset link."""
+    row=con.execute("""SELECT dataset_ref,adapter_ref,artifact_sha,request_ref,
+        fingerprint,status FROM model_versions WHERE tenant=? AND model_ref=? AND version_ref=?""",
+        (tenant,model,version)).fetchone()
+    if not row:
+        raise RegistryRejected("MODEL_DATASET_LINEAGE_MISMATCH")
+    dataset,adapter,digest,request,fingerprint,status=row
+    for value in (tenant,model,version,dataset,adapter,request):_ref(value)
+    _digest(digest);_digest(fingerprint)
+    claim={"tenant":tenant,"model_ref":model,"version_ref":version,
+           "dataset_ref":dataset,"adapter_ref":adapter,"artifact_sha256":digest,
+           "request_ref":request}
+    if status!="UNVERIFIED_OFFLINE" or _hash(claim)!=fingerprint:
+        raise RegistryRejected("MODEL_REGISTRY_INTEGRITY_CHANGED")
+    return claim
 
 def _metric_number(value):
     if type(value) is not str or len(value)>64:
@@ -190,6 +236,9 @@ class OfflineRegistry:
             if existing:
                 if existing!=(c["version_ref"],digest):
                     raise RegistryRejected("CONFLICTING_DATASET_REQUEST_REPLAY")
+                stored_digest,stored_manifest=read_frozen_manifest(con,c["tenant"],c["version_ref"])
+                if stored_digest!=digest or stored_manifest!=snapshot:
+                    raise RegistryRejected("MANIFEST_INTEGRITY_CHANGED")
                 return {"status":"REPLAY_UNVERIFIED","manifest_sha256":digest,"version_ref":c["version_ref"],
                         "training_allowed":False,"production_allowed":False}
             if con.execute("SELECT 1 FROM datasets WHERE tenant=? AND version_ref=?",
@@ -210,15 +259,17 @@ class OfflineRegistry:
         # A declared adapter is metadata, NOT a loaded/supported runtime.
         fingerprint=_hash({k:c[k] for k in sorted(c)})
         with self.transaction() as con:
-            if not con.execute("SELECT 1 FROM datasets WHERE tenant=? AND version_ref=?",
-                               (c["tenant"],c["dataset_ref"])).fetchone():
-                raise RegistryRejected("FROZEN_DATASET_NOT_FOUND")
+            _,manifest=read_frozen_manifest(con,c["tenant"],c["dataset_ref"])
+            from .provenance import guard_manifest
+            guard_manifest(con,c["tenant"],manifest)
             old=con.execute("""SELECT model_ref,version_ref,fingerprint
                 FROM model_versions WHERE tenant=? AND request_ref=?""",
                 (c["tenant"],c["request_ref"])).fetchone()
             if old:
                 if old!=(c["model_ref"],c["version_ref"],fingerprint):
                     raise RegistryRejected("CONFLICTING_MODEL_REQUEST_REPLAY")
+                if read_registered_model(con,c["tenant"],c["model_ref"],c["version_ref"])!=c:
+                    raise RegistryRejected("MODEL_REGISTRY_INTEGRITY_CHANGED")
                 return self._model_result(c["model_ref"],c["version_ref"],True)
             if con.execute("""SELECT 1 FROM model_versions
                 WHERE tenant=? AND model_ref=? AND version_ref=?""",
@@ -260,17 +311,10 @@ class OfflineRegistry:
                   for s,o,p in rows]
         fingerprint=_hash(evidence)
         with self.transaction() as con:
-            model=con.execute("""SELECT dataset_ref FROM model_versions
-                WHERE tenant=? AND model_ref=? AND version_ref=?""",
-                (c["tenant"],c["model_ref"],c["version_ref"])).fetchone()
-            if not model or model[0]!=c["dataset_ref"]:
+            model=read_registered_model(con,c["tenant"],c["model_ref"],c["version_ref"])
+            if model["dataset_ref"]!=c["dataset_ref"]:
                 raise RegistryRejected("MODEL_DATASET_LINEAGE_MISMATCH")
-            dataset=con.execute("""SELECT manifest_json FROM datasets
-                WHERE tenant=? AND version_ref=?""",
-                (c["tenant"],c["dataset_ref"])).fetchone()
-            if not dataset:
-                raise RegistryRejected("DATASET_NOT_FOUND")
-            manifest=json.loads(dataset[0])
+            _,manifest=read_frozen_manifest(con,c["tenant"],c["dataset_ref"])
             from .provenance import guard_manifest
             guard_manifest(con,c["tenant"],manifest)
             expected={s["source_ref"] for s in manifest["sources"]
@@ -311,16 +355,19 @@ class OfflineRegistry:
     def read_inventory(self,tenant):
         tenant=_ref(tenant)
         with self.transaction() as con:
-            datasets=[{"version_ref":v,"manifest_sha256":h,"status":s,
-                       "source_count":len(json.loads(j)["sources"])}
-                      for v,h,s,j in con.execute("""SELECT version_ref,manifest_sha,
-                         status,manifest_json FROM datasets WHERE tenant=? ORDER BY version_ref""",
-                         (tenant,))]
-            models=[{"model_ref":m,"version_ref":v,"dataset_ref":d,"adapter_ref":a,
-                     "artifact_sha256":h,"status":s,"inference_supported":False}
-                    for m,v,d,a,h,s in con.execute("""SELECT model_ref,version_ref,
-                        dataset_ref,adapter_ref,artifact_sha,status FROM model_versions
-                        WHERE tenant=? ORDER BY model_ref,version_ref""",(tenant,))]
+            datasets=[]
+            for (v,) in con.execute("SELECT version_ref FROM datasets WHERE tenant=? ORDER BY version_ref",(tenant,)):
+                h,manifest=read_frozen_manifest(con,tenant,v)
+                datasets.append({"version_ref":v,"manifest_sha256":h,"status":"UNVERIFIED_SYNTHETIC",
+                                 "source_count":len(manifest["sources"])})
+            models=[]
+            for m,v in con.execute("""SELECT model_ref,version_ref FROM model_versions
+                        WHERE tenant=? ORDER BY model_ref,version_ref""",(tenant,)):
+                claim=read_registered_model(con,tenant,m,v)
+                read_frozen_manifest(con,tenant,claim["dataset_ref"])
+                models.append({"model_ref":m,"version_ref":v,"dataset_ref":claim["dataset_ref"],
+                               "adapter_ref":claim["adapter_ref"],"artifact_sha256":claim["artifact_sha256"],
+                               "status":"UNVERIFIED_OFFLINE","inference_supported":False})
             evaluations=[{"evaluation_ref":e,"model_ref":m,"version_ref":v,
                           "mse":mse,"mae":mae,"status":s}
                          for e,m,v,mse,mae,s in con.execute("""SELECT evaluation_ref,
