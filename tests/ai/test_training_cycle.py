@@ -119,7 +119,7 @@ class TrainingCycleTests(unittest.TestCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 con.execute("DELETE FROM synthetic_training_cycles")
             con.execute("DROP TRIGGER synthetic_training_cycles_no_update")
-            con.execute("UPDATE synthetic_training_cycles SET result_json='{}'")
+            con.execute("UPDATE synthetic_training_cycles SET result_sha=?",("B"*64,))
         with self.assertRaisesRegex(RegistryRejected,"CYCLE_INTEGRITY_CHANGED"):
             self.registry.read_inventory(self.tenant)
 
