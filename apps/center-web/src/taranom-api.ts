@@ -116,3 +116,41 @@ export async function recoverManagerClaim(command:{requestId:string;centerRef:st
   throw new Error('رسید مشاهده‌شده درخواست مدیریت مرکز معتبر نیست.');
  return result;
 }
+
+export type DepartmentDraft={departmentRef:string;revision:number;displayName:string;verificationState:'UNVERIFIED_DRAFT'};
+export type DepartmentAffiliation={departmentRef:string;revision:number;assigned:boolean;verificationState:'UNVERIFIED_DRAFT'};
+type DepartmentPage<T>={centerRef:string;departments:T[];nextAfter:string|null};
+const departmentRefValid=(v:unknown):v is string=>typeof v==='string'&&validText(v,256)&&!/[\u0000-\u001f\u007f]/.test(v);
+function validDepartmentPage<T extends {departmentRef:string;revision:number;verificationState:string}>(result:DepartmentPage<T>,center:string,after:string|undefined,valid:(row:T)=>boolean){
+ if(!result||result.centerRef!==center||!Array.isArray(result.departments)||result.departments.length>25||
+ !result.departments.every(row=>row&&Object.keys(row).length===4&&departmentRefValid(row.departmentRef)&&Number.isSafeInteger(row.revision)&&row.revision>0&&row.verificationState==='UNVERIFIED_DRAFT'&&valid(row))||
+ new Set(result.departments.map(row=>row.departmentRef)).size!==result.departments.length||
+ result.departments.some(row=>row.departmentRef===after)||
+ !(result.nextAfter===null||departmentRefValid(result.nextAfter)&&result.nextAfter!==after&&result.departments.length===25&&result.nextAfter===result.departments[24].departmentRef))
+ throw new Error('پاسخ فهرست بخش‌ها معتبر نیست.');
+ return result;
+}
+const departmentRoot=(center:string,doctor?:string)=>'/api/v1/centers/'+encodeURIComponent(center)+(doctor===undefined?'':'/doctor-drafts/'+encodeURIComponent(doctor))+'/department-drafts';
+const cursorParam=(after?:string)=>after?'?after='+encodeURIComponent(after):'';
+export async function getDepartmentDrafts(center:string,after?:string,signal?:AbortSignal){
+ const result=await api<DepartmentPage<DepartmentDraft>>(departmentRoot(center)+cursorParam(after),{signal});
+ if(!result||Object.keys(result).length!==3)throw new Error('پاسخ فهرست بخش‌ها معتبر نیست.');
+ return validDepartmentPage(result,center,after,row=>validText(row.displayName,140));
+}
+export async function getDoctorDepartmentDrafts(center:string,doctor:string,after?:string,signal?:AbortSignal){
+ const result=await api<DepartmentPage<DepartmentAffiliation>&{doctorRef:string}>(departmentRoot(center,doctor)+cursorParam(after),{signal});
+ if(!result||Object.keys(result).length!==4||result.doctorRef!==doctor)throw new Error('پاسخ ارتباط پزشک و بخش معتبر نیست.');
+ return validDepartmentPage(result,center,after,row=>typeof row.assigned==='boolean');
+}
+type DepartmentCommand={requestId:string;expectedRevision:number};
+async function saveDepartmentChange(path:string,command:DepartmentCommand,signal?:AbortSignal){
+ const result=await api<{outcome:string;revision:number;verificationState:string}>(path,{method:'PUT',body:JSON.stringify(command),signal});
+ if(!result||Object.keys(result).length!==3||!['Applied','Replayed'].includes(result.outcome)||result.verificationState!=='UNVERIFIED_DRAFT'||!Number.isSafeInteger(result.revision)||result.revision!==command.expectedRevision+1)throw new Error('رسید تغییر بخش معتبر نیست.');
+ return result;
+}
+export function saveDepartmentDraft(center:string,department:string,command:DepartmentCommand&{displayName:string},signal?:AbortSignal){
+ return saveDepartmentChange(departmentRoot(center)+'/'+encodeURIComponent(department),command,signal);
+}
+export function saveDoctorDepartmentDraft(center:string,doctor:string,department:string,command:DepartmentCommand&{assigned:boolean},signal?:AbortSignal){
+ return saveDepartmentChange(departmentRoot(center,doctor)+'/'+encodeURIComponent(department),command,signal);
+}

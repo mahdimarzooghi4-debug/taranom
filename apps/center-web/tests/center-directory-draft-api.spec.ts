@@ -152,3 +152,97 @@ test('uncertain save is not automatically repeated',async({page})=>{
  expect(puts).toBe(1);
  await expect(page.getByRole('button',{name:'ثبت پیش‌نویس با کنترل نسخه'})).toBeDisabled();
 });
+
+test('department workspace creates and renames a draft then assigns and ends a doctor relation',async({page})=>{
+ await login(page);
+ const center='center-departments',doctor='doctor-a',marker='UNVERIFIED_DRAFT';
+ let dept:{departmentRef:string;revision:number;displayName:string;verificationState:string}|null=null;
+ let link:{departmentRef:string;revision:number;assigned:boolean;verificationState:string}|null=null;
+ let writes=0;
+ await page.route('**/api/v1/**',r=>{
+  const req=r.request(),path=new URL(req.url()).pathname,root='/api/v1/centers/'+center;
+  expect(req.headers().authorization).toBe('Bearer scoped-center-test-token');
+  if(path.endsWith('/center-directory-draft-scopes'))return r.fulfill({json:{scopes:[{capability:'CenterRosterManage',scopeRef:center}]}});
+  if(path===root+'/doctor-drafts')return r.fulfill({json:{centerRef:center,doctors:[{doctorRef:doctor,revision:1,displayName:'پزشک آزمایشی',specialty:'تخصص',verificationState:marker}],nextAfter:null}});
+  if(path===root+'/department-drafts'&&req.method()==='GET')return r.fulfill({json:{centerRef:center,departments:dept?[dept]:[],nextAfter:null}});
+  if(path===root+'/doctor-drafts/'+doctor+'/department-drafts'&&req.method()==='GET')return r.fulfill({json:{centerRef:center,doctorRef:doctor,departments:link?[link]:[],nextAfter:null}});
+  if(path.startsWith(root+'/department-drafts/')&&req.method()==='PUT'){
+   const cmd=req.postDataJSON(),target=path.split('/').pop()!;
+   expect(Object.keys(cmd).sort()).toEqual(['displayName','expectedRevision','requestId']);
+   expect(cmd.expectedRevision).toBe(dept?.revision??0);
+   if(dept)expect(target).toBe(dept.departmentRef);
+   dept={departmentRef:target,revision:cmd.expectedRevision+1,displayName:cmd.displayName,verificationState:marker};writes++;
+   return r.fulfill({json:{outcome:'Applied',revision:dept.revision,verificationState:marker}});
+  }
+  if(dept&&path===root+'/doctor-drafts/'+doctor+'/department-drafts/'+dept.departmentRef&&req.method()==='PUT'){
+   const cmd=req.postDataJSON();expect(Object.keys(cmd).sort()).toEqual(['assigned','expectedRevision','requestId']);
+   expect(cmd.expectedRevision).toBe(link?.revision??0);expect(cmd.assigned).toBe(!link?.assigned);
+   link={departmentRef:dept.departmentRef,revision:cmd.expectedRevision+1,assigned:cmd.assigned,verificationState:marker};writes++;
+   return r.fulfill({json:{outcome:'Applied',revision:link.revision,verificationState:marker}});
+  }
+  return r.fulfill({status:404});
+ });
+ await page.goto('/center-portal/doctors');
+ await page.getByRole('link',{name:'مدیریت بخش‌های مرکز'}).click();
+ const sections=page.getByRole('region',{name:'بخش‌های اعلامی مرکز'});
+ await sections.getByLabel('نام اعلامی بخش').fill('بخش آزمایشی');
+ await sections.getByRole('button',{name:'ثبت بخش جدید'}).click();
+ await sections.getByRole('button',{name:'ویرایش بخش بخش آزمایشی'}).click();
+ await sections.getByLabel('نام اعلامی بخش').fill('بخش ویرایش‌شده');
+ await sections.getByRole('button',{name:'ذخیره ویرایش بخش'}).click();
+ await expect(sections.getByRole('button',{name:'ویرایش بخش بخش ویرایش‌شده'})).toBeVisible();
+ const relations=page.getByRole('region',{name:'انتساب پزشک به بخش'});
+ await relations.getByLabel('پزشک اعلامی').selectOption(doctor);
+ await relations.getByLabel('بخش برای انتساب').selectOption({label:'بخش ویرایش‌شده'});
+ await relations.getByRole('button',{name:'ثبت انتساب اعلامی'}).click();
+ await expect(relations.getByRole('list',{name:'ارتباط‌های اعلامی'})).toContainText('انتساب اعلامی · نسخه 1');
+ await relations.getByLabel('بخش برای انتساب').selectOption({label:'بخش ویرایش‌شده'});
+ await relations.getByRole('button',{name:'پایان ارتباط اعلامی'}).click();
+ await expect(relations.getByRole('list',{name:'ارتباط‌های اعلامی'})).toContainText('ارتباط پایان یافته · نسخه 2');
+ expect(writes).toBe(4);
+ await page.reload();await relations.getByLabel('پزشک اعلامی').selectOption(doctor);
+ await expect(relations.getByRole('list',{name:'ارتباط‌های اعلامی'})).toContainText('ارتباط پایان یافته');
+ expect(writes).toBe(4);
+ expect(await page.evaluate(()=>Object.keys(localStorage).length+Object.keys(sessionStorage).length)).toBe(0);
+});
+
+test('department workspace denies unscoped users and clears malformed or revoked reads',async({page})=>{
+ await login(page);let allow=false,malformed=true,requests=0;
+ await page.route('**/api/v1/**',r=>{
+  const path=new URL(r.request().url()).pathname;
+  if(path.endsWith('/center-directory-draft-scopes'))return r.fulfill({json:{scopes:allow?[{capability:'CenterRosterManage',scopeRef:'center-own'}]:[{capability:'CenterAccessGrantsManage',scopeRef:'center-own'}]}});
+  requests++;
+  if(path.endsWith('/doctor-drafts'))return r.fulfill({json:{centerRef:'center-own',doctors:[],nextAfter:null}});
+  if(path.endsWith('/department-drafts'))return malformed?r.fulfill({json:{centerRef:'center-foreign',departments:[{departmentRef:'foreign',revision:1,displayName:'بخش محرمانه دیگر',verificationState:'UNVERIFIED_DRAFT'}],nextAfter:null}}):r.fulfill({status:403});
+  return r.fulfill({status:404});
+ });
+ await page.goto('/center-portal/departments?centerRef=center-foreign');
+ await expect(page.getByText('مجوز فعال برای مدیریت بخش‌ها وجود ندارد.')).toBeVisible();expect(requests).toBe(0);
+ allow=true;await page.getByRole('button',{name:'بازخوانی مجوزها'}).click();
+ await expect(page.getByRole('alert')).toContainText('معتبر نیست');
+ await expect(page.getByText('بخش محرمانه دیگر')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'ثبت بخش جدید'})).toHaveCount(0);
+ malformed=false;await page.getByRole('button',{name:'بازخوانی ساختار مرکز'}).click();
+ await expect(page.getByRole('alert')).toContainText('دسترسی فعال ندارید');
+ await expect(page.getByRole('button',{name:'ثبت بخش جدید'})).toHaveCount(0);
+});
+
+test('department uncertain mutation is not repeated and stale data clears on reload',async({page})=>{
+ await login(page);let writes=0,denied=false;
+ await page.route('**/api/v1/**',r=>{
+  const req=r.request(),path=new URL(req.url()).pathname;
+  if(path.endsWith('/center-directory-draft-scopes'))return r.fulfill({json:{scopes:[{capability:'CenterRosterManage',scopeRef:'center-owned'}]}});
+  if(req.method()==='PUT'){writes++;return r.abort('failed')}
+  if(path.endsWith('/doctor-drafts'))return r.fulfill({json:{centerRef:'center-owned',doctors:[],nextAfter:null}});
+  if(path.endsWith('/department-drafts'))return denied?r.fulfill({status:403}):r.fulfill({json:{centerRef:'center-owned',departments:[{departmentRef:'dept',revision:2,displayName:'بخش قبلی',verificationState:'UNVERIFIED_DRAFT'}],nextAfter:null}});
+  return r.fulfill({status:404});
+ });
+ await page.goto('/center-portal/departments');
+ await page.getByRole('button',{name:'ویرایش بخش بخش قبلی'}).click();
+ await page.getByLabel('نام اعلامی بخش').fill('ویرایش نامطمئن');
+ await page.getByRole('button',{name:'ذخیره ویرایش بخش'}).click();
+ await expect(page.getByRole('alert')).toContainText('نتیجه ثبت نامطمئن');expect(writes).toBe(1);
+ await expect(page.getByText('بخش قبلی',{exact:true})).toHaveCount(0);
+ denied=true;await page.getByRole('button',{name:'بازخوانی ساختار مرکز'}).click();
+ await expect(page.getByRole('alert')).toContainText('دسترسی فعال ندارید');expect(writes).toBe(1);
+});
