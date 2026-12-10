@@ -156,7 +156,7 @@ def run_cycle(registry,raw):
         benchmark_claim={**benchmark,"training_ref":training["training_ref"]}
         compare_in_transaction(con,benchmark_claim)
         _,packet=read_benchmark(con,tenant,benchmark["benchmark_ref"])
-        result=_receipt(tenant,c["cycle_ref"],request_sha,built,training,benchmark,
+        result=_receipt(tenant,c["cycle_ref"],request_sha,built,training,verified,
                         trained["artifact_sha256"],packet)
         existing=con.execute("""SELECT cycle_ref,request_sha FROM synthetic_training_cycles
             WHERE tenant=? AND request_ref=?""",(tenant,c["request_ref"])).fetchone()
