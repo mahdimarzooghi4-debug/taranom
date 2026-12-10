@@ -298,6 +298,8 @@ class OfflineRegistry:
         bootstrap_provenance(self)
         from .dataset_builder import bootstrap as bootstrap_builder
         bootstrap_builder(self)
+        from .cycle import bootstrap as bootstrap_cycle
+        bootstrap_cycle(self)
 
     def freeze_dataset(self,claim):
         c=_mapping(claim,("tenant","version_ref","purpose_ref","category_ref","request_ref","sources"))
@@ -413,7 +415,9 @@ class OfflineRegistry:
             from .provenance import summary_in_transaction
             shadow=inventory_in_transaction(con,tenant)
             provenance=summary_in_transaction(con,tenant)
+            from .cycle import inventory_in_transaction as cycle_inventory
+            cycles=cycle_inventory(con,tenant)
         return {"tenant":tenant,"datasets":datasets,"model_versions":models,
-                "evaluations":evaluations,**shadow,"source_provenance":provenance,"stage_admission":"DENIED",
+                "evaluations":evaluations,**shadow,"training_cycles":cycles,"source_provenance":provenance,"stage_admission":"DENIED",
                 "production_allowed":False,"training_allowed":False,
                 "real_data_eligible":False}

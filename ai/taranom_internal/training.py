@@ -70,72 +70,75 @@ def finite(value):
         return "0"
     return format(value,"f")
 
-def fit(registry,claim):
+def fit_in_transaction(con,claim):
     c=_mapping(claim,("tenant","training_ref","model_ref","version_ref",
                        "dataset_ref","request_ref","samples"))
     for field in ("tenant","training_ref","model_ref","version_ref","dataset_ref","request_ref"):
         _ref(c[field])
     rows,input_sha=sample_rows(c["samples"])
     if len(rows)<2:raise RegistryRejected("SHADOW_TRAINING_NEEDS_TWO_SAMPLES")
+    manifest_sha,manifest=dataset(con,c["tenant"],c["dataset_ref"])
+    from .provenance import guard_manifest
+    guard_manifest(con,c["tenant"],manifest)
+    if {r[0] for r in rows}!=partition(manifest,"TRAINING"):
+        raise RegistryRejected("TRAINING_PARTITION_MISMATCH")
+    with localcontext() as ctx:
+        ctx.prec=60
+        n=Decimal(len(rows))
+        mean_x=sum((x for _,x,_ in rows),Decimal(0))/n
+        mean_y=sum((y for _,_,y in rows),Decimal(0))/n
+        variance=sum(((x-mean_x)**2 for _,x,_ in rows),Decimal(0))
+        if variance==0:raise RegistryRejected("DEGENERATE_FEATURE_VARIANCE")
+        covariance=sum(((x-mean_x)*(y-mean_y) for _,x,y in rows),Decimal(0))
+        slope=covariance/variance
+        intercept=mean_y-slope*mean_x
+        values=(finite(intercept),finite(slope),finite(mean_y))
+    artifact={"contract":"TRN-TECH-143","algorithm":ALGORITHM,
+              "tenant":c["tenant"],"model_ref":c["model_ref"],
+              "version_ref":c["version_ref"],"dataset_ref":c["dataset_ref"],
+              "dataset_sha256":manifest_sha,"training_samples_sha256":input_sha,
+              "training_sources":[r[0] for r in rows],"intercept":values[0],
+              "slope":values[1],"training_mean":values[2]}
+    artifact_sha=_hash(artifact)
+    old=con.execute("""SELECT training_ref,model_ref,version_ref,dataset_ref,
+        input_sha,artifact_sha FROM shadow_training_runs
+        WHERE tenant=? AND request_ref=?""",(c["tenant"],c["request_ref"])).fetchone()
+    if old:
+        if old!=(c["training_ref"],c["model_ref"],c["version_ref"],
+                 c["dataset_ref"],input_sha,artifact_sha):
+            raise RegistryRejected("CONFLICTING_SHADOW_TRAIN_REPLAY")
+        stored=con.execute("""SELECT artifact_json FROM shadow_training_runs
+            WHERE tenant=? AND training_ref=?""",(c["tenant"],c["training_ref"])).fetchone()
+        if not stored or stored[0]!=_canonical(artifact):
+            raise RegistryRejected("ARTIFACT_TAMPERING_DETECTED")
+        registered=read_registered_model(con,c["tenant"],c["model_ref"],c["version_ref"])
+        if (registered["dataset_ref"],registered["adapter_ref"],registered["artifact_sha256"],registered["request_ref"])!=(c["dataset_ref"],"test:offline-ols-v1",artifact_sha,c["request_ref"]):
+            raise RegistryRejected("SHADOW_MODEL_REGISTRY_MISMATCH")
+        return training_result(c["training_ref"],artifact_sha,True)
+    if con.execute("SELECT 1 FROM shadow_training_runs WHERE tenant=? AND training_ref=?",
+                   (c["tenant"],c["training_ref"])).fetchone():
+        raise RegistryRejected("TRAINING_REF_ALREADY_USED")
+    if con.execute("""SELECT 1 FROM model_versions WHERE
+        tenant=? AND model_ref=? AND version_ref=?""",
+        (c["tenant"],c["model_ref"],c["version_ref"])).fetchone():
+        raise RegistryRejected("MODEL_VERSION_ALREADY_REGISTERED")
+    model={"tenant":c["tenant"],"model_ref":c["model_ref"],
+           "version_ref":c["version_ref"],"dataset_ref":c["dataset_ref"],
+           "adapter_ref":"test:offline-ols-v1","artifact_sha256":artifact_sha,
+           "request_ref":c["request_ref"]}
+    con.execute("INSERT INTO model_versions VALUES(?,?,?,?,?,?,?,?,?)",(
+        model["tenant"],model["model_ref"],model["version_ref"],model["dataset_ref"],
+        model["adapter_ref"],artifact_sha,model["request_ref"],
+        _hash(model),"UNVERIFIED_OFFLINE"))
+    con.execute("INSERT INTO shadow_training_runs VALUES(?,?,?,?,?,?,?,?,?,?)",(
+        c["tenant"],c["training_ref"],c["request_ref"],c["model_ref"],
+        c["version_ref"],c["dataset_ref"],input_sha,artifact_sha,
+        _canonical(artifact),"SYNTHETIC_SHADOW_ONLY"))
+    return training_result(c["training_ref"],artifact_sha,False)
+
+def fit(registry,claim):
     with registry.transaction() as con:
-        manifest_sha,manifest=dataset(con,c["tenant"],c["dataset_ref"])
-        from .provenance import guard_manifest
-        guard_manifest(con,c["tenant"],manifest)
-        if {r[0] for r in rows}!=partition(manifest,"TRAINING"):
-            raise RegistryRejected("TRAINING_PARTITION_MISMATCH")
-        with localcontext() as ctx:
-            ctx.prec=60
-            n=Decimal(len(rows))
-            mean_x=sum((x for _,x,_ in rows),Decimal(0))/n
-            mean_y=sum((y for _,_,y in rows),Decimal(0))/n
-            variance=sum(((x-mean_x)**2 for _,x,_ in rows),Decimal(0))
-            if variance==0:raise RegistryRejected("DEGENERATE_FEATURE_VARIANCE")
-            covariance=sum(((x-mean_x)*(y-mean_y) for _,x,y in rows),Decimal(0))
-            slope=covariance/variance
-            intercept=mean_y-slope*mean_x
-            values=(finite(intercept),finite(slope),finite(mean_y))
-        artifact={"contract":"TRN-TECH-143","algorithm":ALGORITHM,
-                  "tenant":c["tenant"],"model_ref":c["model_ref"],
-                  "version_ref":c["version_ref"],"dataset_ref":c["dataset_ref"],
-                  "dataset_sha256":manifest_sha,"training_samples_sha256":input_sha,
-                  "training_sources":[r[0] for r in rows],"intercept":values[0],
-                  "slope":values[1],"training_mean":values[2]}
-        artifact_sha=_hash(artifact)
-        old=con.execute("""SELECT training_ref,model_ref,version_ref,dataset_ref,
-            input_sha,artifact_sha FROM shadow_training_runs
-            WHERE tenant=? AND request_ref=?""",(c["tenant"],c["request_ref"])).fetchone()
-        if old:
-            if old!=(c["training_ref"],c["model_ref"],c["version_ref"],
-                     c["dataset_ref"],input_sha,artifact_sha):
-                raise RegistryRejected("CONFLICTING_SHADOW_TRAIN_REPLAY")
-            stored=con.execute("""SELECT artifact_json FROM shadow_training_runs
-                WHERE tenant=? AND training_ref=?""",(c["tenant"],c["training_ref"])).fetchone()
-            if not stored or stored[0]!=_canonical(artifact):
-                raise RegistryRejected("ARTIFACT_TAMPERING_DETECTED")
-            registered=read_registered_model(con,c["tenant"],c["model_ref"],c["version_ref"])
-            if (registered["dataset_ref"],registered["adapter_ref"],registered["artifact_sha256"],registered["request_ref"])!=(c["dataset_ref"],"test:offline-ols-v1",artifact_sha,c["request_ref"]):
-                raise RegistryRejected("SHADOW_MODEL_REGISTRY_MISMATCH")
-            return training_result(c["training_ref"],artifact_sha,True)
-        if con.execute("SELECT 1 FROM shadow_training_runs WHERE tenant=? AND training_ref=?",
-                       (c["tenant"],c["training_ref"])).fetchone():
-            raise RegistryRejected("TRAINING_REF_ALREADY_USED")
-        if con.execute("""SELECT 1 FROM model_versions WHERE
-            tenant=? AND model_ref=? AND version_ref=?""",
-            (c["tenant"],c["model_ref"],c["version_ref"])).fetchone():
-            raise RegistryRejected("MODEL_VERSION_ALREADY_REGISTERED")
-        model={"tenant":c["tenant"],"model_ref":c["model_ref"],
-               "version_ref":c["version_ref"],"dataset_ref":c["dataset_ref"],
-               "adapter_ref":"test:offline-ols-v1","artifact_sha256":artifact_sha,
-               "request_ref":c["request_ref"]}
-        con.execute("INSERT INTO model_versions VALUES(?,?,?,?,?,?,?,?,?)",(
-            model["tenant"],model["model_ref"],model["version_ref"],model["dataset_ref"],
-            model["adapter_ref"],artifact_sha,model["request_ref"],
-            _hash(model),"UNVERIFIED_OFFLINE"))
-        con.execute("INSERT INTO shadow_training_runs VALUES(?,?,?,?,?,?,?,?,?,?)",(
-            c["tenant"],c["training_ref"],c["request_ref"],c["model_ref"],
-            c["version_ref"],c["dataset_ref"],input_sha,artifact_sha,
-            _canonical(artifact),"SYNTHETIC_SHADOW_ONLY"))
-        return training_result(c["training_ref"],artifact_sha,False)
+        return fit_in_transaction(con,claim)
 
 def training_result(ref,sha,replay):
     return {"status":"REPLAY_SHADOW_ONLY" if replay else "SYNTHETIC_SHADOW_CANDIDATE",
@@ -225,36 +228,39 @@ def read_benchmark(con,tenant,ref):
             "shadow_mse":metrics[1],"baseline_mae":metrics[2],"shadow_mae":metrics[3],
             "status":status,"winner_selected":False},packet
 
-def compare(registry,claim):
+def compare_in_transaction(con,claim):
     c=_mapping(claim,("tenant","benchmark_ref","training_ref","request_ref","samples"))
     for field in ("tenant","benchmark_ref","training_ref","request_ref"):_ref(c[field])
     rows,input_sha=sample_rows(c["samples"])
+    artifact,manifest,digest=read_shadow_run(con,c["tenant"],c["training_ref"])
+    from .provenance import guard_manifest
+    guard_manifest(con,c["tenant"],manifest)
+    metrics=benchmark_metrics(rows,artifact,manifest)
+    packet=benchmark_packet(c,rows,digest)
+    old=con.execute("""SELECT benchmark_ref,training_ref,input_sha,
+        baseline_mse,shadow_mse,baseline_mae,shadow_mae
+        FROM shadow_benchmarks WHERE tenant=? AND request_ref=?""",
+        (c["tenant"],c["request_ref"])).fetchone()
+    if old:
+        if old[:3]!=(c["benchmark_ref"],c["training_ref"],input_sha):
+            raise RegistryRejected("CONFLICTING_BENCHMARK_REPLAY")
+        saved,evidence=read_benchmark(con,c["tenant"],c["benchmark_ref"])
+        if evidence!=packet or old[3:]!=metrics:
+            raise RegistryRejected("BENCHMARK_EVIDENCE_INTEGRITY_CHANGED")
+        return compare_result(c["benchmark_ref"],metrics,True)
+    if con.execute("SELECT 1 FROM shadow_benchmarks WHERE tenant=? AND benchmark_ref=?",
+                   (c["tenant"],c["benchmark_ref"])).fetchone():
+        raise RegistryRejected("BENCHMARK_REF_ALREADY_USED")
+    con.execute("INSERT INTO shadow_benchmarks VALUES(?,?,?,?,?,?,?,?,?,?)",(
+        c["tenant"],c["benchmark_ref"],c["request_ref"],c["training_ref"],
+        input_sha,*metrics,"SYNTHETIC_DIAGNOSTICS_ONLY"))
+    con.execute("INSERT INTO shadow_benchmark_evidence VALUES(?,?,?,?)",(
+        c["tenant"],c["benchmark_ref"],_canonical(packet),_hash(packet)))
+    return compare_result(c["benchmark_ref"],metrics,False)
+
+def compare(registry,claim):
     with registry.transaction() as con:
-        artifact,manifest,digest=read_shadow_run(con,c["tenant"],c["training_ref"])
-        from .provenance import guard_manifest
-        guard_manifest(con,c["tenant"],manifest)
-        metrics=benchmark_metrics(rows,artifact,manifest)
-        packet=benchmark_packet(c,rows,digest)
-        old=con.execute("""SELECT benchmark_ref,training_ref,input_sha,
-            baseline_mse,shadow_mse,baseline_mae,shadow_mae
-            FROM shadow_benchmarks WHERE tenant=? AND request_ref=?""",
-            (c["tenant"],c["request_ref"])).fetchone()
-        if old:
-            if old[:3]!=(c["benchmark_ref"],c["training_ref"],input_sha):
-                raise RegistryRejected("CONFLICTING_BENCHMARK_REPLAY")
-            saved,evidence=read_benchmark(con,c["tenant"],c["benchmark_ref"])
-            if evidence!=packet or old[3:]!=metrics:
-                raise RegistryRejected("BENCHMARK_EVIDENCE_INTEGRITY_CHANGED")
-            return compare_result(c["benchmark_ref"],metrics,True)
-        if con.execute("SELECT 1 FROM shadow_benchmarks WHERE tenant=? AND benchmark_ref=?",
-                       (c["tenant"],c["benchmark_ref"])).fetchone():
-            raise RegistryRejected("BENCHMARK_REF_ALREADY_USED")
-        con.execute("INSERT INTO shadow_benchmarks VALUES(?,?,?,?,?,?,?,?,?,?)",(
-            c["tenant"],c["benchmark_ref"],c["request_ref"],c["training_ref"],
-            input_sha,*metrics,"SYNTHETIC_DIAGNOSTICS_ONLY"))
-        con.execute("INSERT INTO shadow_benchmark_evidence VALUES(?,?,?,?)",(
-            c["tenant"],c["benchmark_ref"],_canonical(packet),_hash(packet)))
-        return compare_result(c["benchmark_ref"],metrics,False)
+        return compare_in_transaction(con,claim)
 
 def compare_result(ref,metrics,replay):
     return {"status":"REPLAY_SHADOW_DIAGNOSTIC" if replay else "SYNTHETIC_SHADOW_BENCHMARK",
