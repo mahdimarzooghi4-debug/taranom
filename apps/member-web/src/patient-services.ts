@@ -9,6 +9,8 @@ export const patientServices={
  referrals:{title:'ارجاع‌های درمانی',description:'ارجاع ثبت‌شده از پزشک یا مرکز',href:null},
  appointments:{title:'نوبت‌های من',description:'پیگیری نوبت‌های حساب',href:'/patient-app/appointments'},
  account:{title:'حساب من',description:'اطلاعات و تنظیمات حساب',href:'/patient-app/account'},
+ membershipPreparation:{title:'مراحل آماده‌سازی عضویت',description:'مشخصات و پیش‌نویس؛ بدون فعال‌سازی',href:'/patient-app/membership-status'},
+ privacyGuide:{title:'راهنمای حریم خصوصی',description:'اطلاع از حدود دسترسی؛ بدون ثبت رضایت',href:'/patient-app/privacy'},
  profile:{title:'اطلاعات فردی',description:'مشخصات اعلامی شما',href:'/patient-app/personal-info'},
  notifications:{title:'اعلان‌ها',description:'اعلان‌های ثبت‌شدهٔ حساب',href:'/patient-app/notifications'},
  invitationHistory:{title:'سابقهٔ پاسخ به دعوت‌ها',description:'دعوت‌های پذیرفته یا ردشدهٔ حساب',href:'/patient-app/invitation-history'},
