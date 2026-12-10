@@ -29,3 +29,39 @@ test('account matches 390px Figma slots and local asset geometry',async({page})=
  for(const [selector,w,h] of [['.appointments-logo',140,63],['.appointments-bell img',22,22],['.account-avatar',58,58],['.appointments-nav img',24,24]] as const){for(const image of await page.locator(selector).all()){expect(await image.evaluate(el=>(el as HTMLImageElement).complete&&(el as HTMLImageElement).naturalWidth>0)).toBe(true);const box=await image.boundingBox();expect(box!.width).toBe(w);expect(box!.height).toBe(h)}}
  const summary=await page.locator('.account-summary').boundingBox();expect(summary!.x).toBe(20);expect(summary!.y).toBe(138);expect(summary!.width).toBe(350);expect(summary!.height).toBe(120);expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);await page.screenshot({path:'/tmp/taranom-account-390.png',fullPage:true});
 });
+
+test('connected membership reads owner profile without activation or payment',async({page})=>{
+ await session(page);
+ await page.route('**/api/v1/**',r=>{expect(r.request().method()).toBe('GET');expect(new URL(r.request().url()).pathname).toBe('/api/v1/me/profile');expect(new URL(r.request().url()).search).toBe('');expect(r.request().headers().authorization).toBe('Bearer synthetic-account-token');return r.fulfill({json:{profile}})});
+ await page.goto('/patient-app/account');
+ await page.getByRole('link',{name:'مشاهدهٔ مراحل عضویت'}).click();
+ await expect(page.getByRole('region',{name:'مشخصات اعلامی حساب'})).toContainText(profile.fullName);
+ await page.getByRole('navigation',{name:'مراحل عضویت'}).getByRole('link',{name:'حق عضویت'}).click();
+ await expect(page.getByRole('region',{name:'مشخصات اعلامی حساب'})).toContainText(profile.fullName);
+ await page.goto('/patient-app/membership-status?paid=true&identity=verified&subject=other&active=true');
+ await expect(page.getByRole('region',{name:'مشخصات اعلامی حساب'})).toContainText(profile.fullName);
+ await expect(page.getByRole('region',{name:'فعال‌سازی رسمی'})).toContainText('نامشخص');
+ await expect(page.getByRole('region',{name:'دوره انتظار درمان'})).toContainText('قابل تأیید نیست');
+ await expect(page.getByRole('button',{name:'پرداخت حق عضویت',exact:true})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'فعال‌سازی عضویت',exact:true})).toBeDisabled();
+ await expect(page.locator('.patient-membership-live')).not.toContainText('نیلوفر رضایی');
+ await page.getByRole('link',{name:'تکمیل یا اصلاح مشخصات'}).click();
+ await expect(page.getByLabel('نام و نام خانوادگی')).toHaveValue(profile.fullName);
+});
+test('membership refresh clears private details on denial and empty profile does not activate',async({page})=>{
+ await session(page);let state='initial';
+ await page.route('**/api/v1/me/profile',r=>state==='denied'?r.fulfill({status:403}):r.fulfill({json:{profile:state==='empty'?{revision:0,fullName:'',birthDate:null,city:''}:profile}}));
+ await page.goto('/patient-app/membership-status');await expect(page.getByRole('region',{name:'مشخصات اعلامی حساب'})).toContainText(profile.fullName);
+ state='denied';await page.getByRole('button',{name:'تازه‌سازی مشخصات'}).click();
+ await expect(page.getByRole('alert')).toContainText('مجاز نیست');await expect(page.locator('.patient-membership-live')).not.toContainText(profile.fullName);
+ state='empty';await page.getByRole('button',{name:'تازه‌سازی مشخصات'}).click();
+ await expect(page.getByRole('region',{name:'مشخصات اعلامی حساب'})).toContainText('ثبت نشده');
+ await expect(page.getByRole('button',{name:'فعال‌سازی عضویت',exact:true})).toBeDisabled();
+});
+test('membership without session makes no API call and no sample identity',async({page})=>{
+ let calls=0;page.on('request',r=>{if(r.url().includes('/api/'))calls++});
+ await page.goto('/patient-app/verify?verified=true');
+ await expect(page.getByRole('alert')).toContainText('نشست ورود');expect(calls).toBe(0);
+ await expect(page.locator('.patient-membership-live')).not.toContainText('نیلوفر رضایی');
+ await expect(page.getByRole('button',{name:'پرداخت حق عضویت',exact:true})).toBeDisabled();
+});
