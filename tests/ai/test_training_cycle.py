@@ -79,6 +79,22 @@ class TrainingCycleTests(unittest.TestCase):
                          {result["status"] for result in results})
         self.assertEqual((1,1,1,1,1,1,1),self.counts())
 
+    def test_failed_training_rolls_back_dataset_and_build_receipt(self):
+        command=self.command()
+        command["training"]["samples"][1]["feature"]="0"
+        with self.assertRaisesRegex(RegistryRejected,"DEGENERATE_FEATURE_VARIANCE"):
+            run_cycle(self.registry,command)
+        self.assertEqual((0,0,0,0,0,0,0),self.counts())
+
+    def test_failed_dataset_receipt_insert_rolls_back_cycle(self):
+        with sqlite3.connect(self.path) as con:
+            con.execute("""CREATE TRIGGER reject_cycle_dataset_receipt
+                BEFORE INSERT ON synthetic_dataset_builds
+                BEGIN SELECT RAISE(ABORT,'FIXTURE_RECEIPT_FAILURE'); END""")
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"FIXTURE_RECEIPT_FAILURE"):
+            run_cycle(self.registry,self.command())
+        self.assertEqual((0,0,0,0,0,0,0),self.counts())
+
     def test_failed_benchmark_rolls_back_every_prior_stage(self):
         command=self.command()
         command["benchmark"]["samples"][0]["source_ref"]="test:s1"
