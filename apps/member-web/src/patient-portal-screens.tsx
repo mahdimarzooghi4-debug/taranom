@@ -1,55 +1,49 @@
-import { PatientProfile } from './patient-profile';
-import { PatientWebAppointments } from './patient-web-appointments';
-import type { MouseEvent } from 'react';
+import {useEffect,useState} from 'react';
+import {PatientProfile} from './patient-profile';
+import {PatientWebAppointments} from './patient-web-appointments';
+import {getMyGroupDrafts,type GroupDraftPage} from './taranom-api';
+import type {MouseEvent} from 'react';
 
-export type PatientPortalScreenKey = 'appointments' | 'records' | 'prescriptions' | 'credit' | 'family' | 'referrals' | 'account';
-type Navigate = (event: MouseEvent<HTMLAnchorElement>, href: string) => void;
-
-export function PatientPortalScreen({ pageKey, go }: { pageKey: PatientPortalScreenKey; go: Navigate }) {
-  const goTo = (event: MouseEvent<HTMLAnchorElement>, href: string) => go(event, href);
-
-  if (pageKey === 'appointments') return <PatientWebAppointments/>;
-
-  if (pageKey === 'records' || pageKey === 'prescriptions') return (
-    <section className="portal-page" aria-labelledby="portal-page-title">
-      <header className="portal-page-heading"><div><h1 id="portal-page-title" tabIndex={-1}>نسخه‌ها و پرونده</h1><p>نسخه‌های ثبت‌شده و سوابق درمانی خود را مرور کنید.</p></div><span className="portal-date-chip">آخرین به‌روزرسانی: ۲۹ مهر</span></header>
-      <div className="record-stats"><article><small>مدارک پیوست</small><strong>۳</strong><span>فایل نمونه</span></article><article><small>سوابق درمانی</small><strong>۴</strong><span>رویداد نمونه</span></article><article><small>نسخه‌های ثبت‌شده</small><strong>۲</strong><span>نسخهٔ نمونه</span></article></div>
-      <div className="portal-tabs"><a className="active" href="/patient-portal/prescriptions" onClick={(event) => goTo(event, '/patient-portal/prescriptions')}>نسخه‌های من</a><a href="/patient-portal/records" onClick={(event) => goTo(event, '/patient-portal/records')}>سوابق درمان</a></div>
-      <section className="portal-list-section"><h2>آخرین نسخه</h2><article className="prescription-card"><div className="prescription-head"><span className="sample-status">ثبت‌شده در ترنم · نمونه</span><span>۲۹ مهر · اطلاعات نسخه نمونه</span></div><strong className="prescription-id">RX-TRN-2048</strong><small>شما هستید · نسخهٔ نمونه</small><div className="medicine-list"><div><b>Medicine A 250 mg</b><span>Take as directed by physician</span></div><div><b>Medicine B 10 mg</b><span>Use as prescribed</span></div></div><button type="button" disabled>مشاهده نسخه</button><span className="prescription-english-note">نام داروها و دستور مصرف به انگلیسی</span></article></section>
-      <section className="portal-list-section"><h2>سوابق درمانی</h2><div className="portal-table"><div><span>۲۹ مهر</span><strong>ثبت نسخه نمونه</strong><small>دکتر سارا رضایی · درمانگاه مهر ترنم</small><em>نسخه</em></div><div><span>۲۵ مهر</span><strong>ویزیت درمانی نمونه</strong><small>مرکز درمان مهر ترنم</small><em>ویزیت</em></div><div><span>۱۸ مهر</span><strong>افزودن مدرک نمونه</strong><small>پرونده سلامت</small><em>مدرک</em></div></div></section>
-      <p className="portal-warning">این صفحه و اطلاعات درمانی آن صرفاً نمونهٔ نمایشی هستند و برای استفاده درمانی کاربرد ندارند.</p>
-    </section>
-  );
-
-  if (pageKey === 'credit') return (
-    <section className="portal-page" aria-labelledby="portal-page-title">
-      <header className="portal-page-heading"><div><h1 id="portal-page-title" tabIndex={-1}>حمایت درمانی</h1><p>اعتبار حمایتی و گردش مالی مرتبط با خدمات درمانی را ببینید.</p></div></header>
-      <section className="wallet-hero"><div><span>اعتبار حمایتی ترنم · نمونه</span><strong>۲٬۵۰۰٬۰۰۰ تومان</strong><small>موجودی نمایشی حساب نمونه</small></div><div className="wallet-used"><small>استفاده از اعتبار</small><strong>۸۰۰٬۰۰۰ تومان</strong><span>نمونهٔ نمایشی</span></div></section>
-      <section className="portal-list-section"><h2>نمونهٔ تفکیک هزینهٔ درمان</h2><div className="portal-table"><div><span>۲۹ مهر · دادهٔ نمایشی</span><strong>ویزیت متخصص داخلی · درمانگاه مهر ترنم</strong><small>هزینهٔ خدمت طبق سند صادرکننده</small><em>نمونه</em></div><div><span>منبع بیمه</span><strong>بیمهٔ پایه و تکمیلی</strong><small>سهم بیمه از API همان بیمه‌گر دریافت می‌شود</small><em>متصل نیست</em></div><div><span>سهم ترنم</span><strong>اعتبار حمایتی ترنم</strong><small>ارزش‌ها در این نمونه واقعی نیستند</small><em>نمونه</em></div></div></section>
-      <section className="portal-list-section"><h2>گردش اعتبار</h2><div className="portal-table"><div><span>۲۹ مهر</span><strong>استفاده از اعتبار برای خدمت نمونه</strong><small>− ۸۰۰٬۰۰۰ تومان · نمایشی</small><em>مصرف</em></div><div><span>۲۴ مهر</span><strong>افزایش اعتبار نمونه</strong><small>+ ۲٬۵۰۰٬۰۰۰ تومان · نمایشی</small><em>ثبت‌شده</em></div></div></section>
-      <p className="portal-warning">مبالغ این صفحه ساختگی و صرفاً برای نمایش‌اند. ترنم سهم بیمه را محاسبه نمی‌کند؛ مبلغ و استحقاق را بیمه‌گر از طریق API خودش اعلام می‌کند.</p>
-    </section>
-  );
-
-  if (pageKey === 'family') return (
-    <section className="portal-page" aria-labelledby="portal-page-title">
-      <header className="portal-page-heading"><div><h1 id="portal-page-title" tabIndex={-1}>اعضای خانواده</h1><p>افرادی که می‌خواهید در زیرمجموعهٔ خود مدیریت کنید.</p></div><button type="button" disabled>افزودن عضو جدید</button></header>
-      <div className="record-stats"><article><small>اعضای ثبت‌شده</small><strong>۳</strong><span>در فهرست نمونه</span></article><article><small>عضویت‌های فعال</small><strong>۳</strong><span>با پرداخت نمونه</span></article><article><small>دعوت در انتظار</small><strong>۱</strong><span>در انتظار تکمیل ثبت‌نام</span></article></div>
-      <section className="portal-list-section"><h2>اعضای ترنم</h2><div className="portal-table family-table"><div><span className="family-member-name">نیلوفر رضایی</span><strong>عضو اصلی</strong><small>۳۳ سال</small><em>عضویت نمونه</em></div><div><span className="family-member-name">آزاد رضایی</span><strong>فرزند</strong><small>۸ سال</small><em>معرف پرداخت‌کننده</em></div><div><span className="family-member-name">کیان رضایی</span><strong>فرزند</strong><small>۲ سال</small><em>معرف پرداخت‌کننده</em></div><div><span className="family-member-name">مریم احمدی</span><strong>دعوت‌شده</strong><small>۳۹ سال</small><em>در انتظار ثبت‌نام</em></div></div></section>
-      <p className="portal-info-note">هر فرد می‌تواند حساب مستقل خودش را داشته باشد. حق عضویت هر نفر بر اساس سن او تعیین می‌شود و معرف می‌تواند هزینهٔ عضویت او را بپردازد.</p>
-    </section>
-  );
-
-  if (pageKey === 'referrals') return (
-    <section className="portal-page" aria-labelledby="portal-page-title">
-      <header className="portal-page-heading"><div><h1 id="portal-page-title" tabIndex={-1}>ارجاع‌های من</h1><p>راهنمای مراجعه و پیشنهادهای ثبت‌شده را دنبال کنید.</p></div></header>
-      <section className="referral-hero"><span className="welcome-badge">ارجاع درمانی · دادهٔ نمونه</span><h2>پیگیری ارجاع‌های ثبت‌شده</h2><p>ارجاع جاری شما از درمانگاه مهر ترنم به مرکز تخصصی بهار برای مراجعه به متخصص داخلی نمونه است.</p><a href="/patient-portal/appointments" onClick={(event) => goTo(event, '/patient-portal/appointments')}>جست‌وجوی نوبت در مرکز منتخب</a></section>
-      <section className="portal-list-section"><h2>فهرست ارجاع‌ها</h2><div className="referral-list"><article><span>در انتظار مراجعه</span><div><strong>درمانگاه مهر ترنم ← مرکز تخصصی بهار</strong><small>تخصص داخلی · ارجاع نمونه · ۲۹ مهر</small></div><a href="/patient-portal/appointments" onClick={(event) => goTo(event, '/patient-portal/appointments')}>مشاهده جزئیات</a></article><article><span>پیگیری‌شده</span><div><strong>مرکز سلامت پارس ← درمانگاه مهر ترنم</strong><small>تخصص قلب · ارجاع نمونه · ۱۸ مهر</small></div><a href="/patient-portal/appointments" onClick={(event) => goTo(event, '/patient-portal/appointments')}>مشاهده جزئیات</a></article></div></section>
-      <p className="portal-info-note">ارجاع نمونه تشخیص پزشکی نیست و انتخاب پزشک با شماست. اطلاعات و پیشنهادهای این صفحه واقعی نیستند.</p>
-    </section>
-  );
-
-  if (pageKey === 'account') return <PatientProfile web/>;
-
-  return null;
+export type PatientPortalScreenKey='appointments'|'records'|'prescriptions'|'credit'|'family'|'referrals'|'account';
+type Navigate=(event:MouseEvent<HTMLAnchorElement>,href:string)=>void;
+const states={Pending:'منتظر پاسخ',Accepted:'دعوت پذیرفته شده',Declined:'دعوت رد شده',Revoked:'پیوند لغو شده',Expired:'پیوند منقضی شده'};
+function FamilyDrafts(){
+ const [page,setPage]=useState<GroupDraftPage|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[cursor,setCursor]=useState<string|undefined>(),[refresh,setRefresh]=useState(0);
+ useEffect(()=>{
+  const c=new AbortController();
+  getMyGroupDrafts(cursor?{before:cursor}:{},c.signal).then(result=>{if(!c.signal.aborted)setPage(result)}).catch(e=>{if(!c.signal.aborted){setPage(null);setError(e instanceof Error?e.message:'دریافت پیش‌نویس‌ها ناموفق بود.')}}).finally(()=>{if(!c.signal.aborted)setLoading(false)});
+  return()=>c.abort();
+ },[cursor,refresh]);
+ function load(next?:string){setPage(null);setError('');setLoading(true);setCursor(next);setRefresh(n=>n+1)}
+ return <section className="portal-page" aria-labelledby="portal-page-title" aria-busy={loading}>
+  <header className="portal-page-heading"><div><h1 id="portal-page-title" tabIndex={-1}>اعضای خانواده و همراهان</h1><p>پیش‌نویس‌های دعوت ثبت‌شده توسط این حساب</p></div><a href="/patient-app/add-member">افزودن پیش‌نویس دعوت</a></header>
+  <p className="portal-info-note">پذیرش دعوت به معنی فعال شدن عضویت یا ایجاد دسترسی به اطلاعات درمانی و کیف پول فرد دیگر نیست. اعضای فعال و تعهد پرداخت هنوز از مرجع معتبر قابل دریافت نیستند.</p>
+  <button type="button" disabled={loading} onClick={()=>load()}>بازخوانی پیش‌نویس‌ها</button>
+  {loading&&<p role="status">در حال دریافت پیش‌نویس‌ها…</p>}{error&&<p role="alert" className="portal-warning">{error}</p>}
+  {page&&<section className="portal-list-section"><h2>پیش‌نویس‌های دعوت</h2>{page.drafts.length?<div className="portal-table family-table">{page.drafts.map(d=><div key={d.draftRef}><strong>{d.recipientLabel}</strong><span>{d.state==='Draft'?'پیش‌نویس':'بایگانی‌شده'}</span><small>{d.latestInvitation?states[d.latestInvitation.state]:'پیوند دعوت ثبت نشده'}</small><a href="/patient-app/group-members">مدیریت در حساب من</a></div>)}</div>:<p>پیش‌نویسی در این صفحه ثبت نشده است.</p>}
+   {page.nextBefore&&<button type="button" onClick={()=>load(page.nextBefore!)}>صفحه بعد پیش‌نویس‌ها</button>}{cursor&&<button type="button" onClick={()=>load()}>صفحه اول پیش‌نویس‌ها</button>}
+  </section>}
+  <p><a href="/patient-app/group-members">مدیریت پیش‌نویس‌ها</a> · <a href="/patient-app/invitations-sent">پیگیری دعوت‌های ارسالی</a> · <a href="/patient-app/invitation-history">سابقه پاسخ به دعوت‌ها</a></p>
+ </section>;
+}
+export function PatientPortalScreen({pageKey,go}:{pageKey:PatientPortalScreenKey;go:Navigate}){
+ if(pageKey==='appointments')return <PatientWebAppointments/>;
+ if(pageKey==='account')return <PatientProfile web/>;
+ if(pageKey==='family')return <FamilyDrafts/>;
+ if(pageKey==='records'||pageKey==='prescriptions')return <section className="portal-page" aria-labelledby="portal-page-title">
+  <header className="portal-page-heading"><div><h1 id="portal-page-title" tabIndex={-1}>نسخه‌ها و پرونده</h1><p>سوابق درمانی و نسخه‌های حساب</p></div></header>
+  <div className="portal-tabs"><a className={pageKey==='prescriptions'?'active':''} href="/patient-portal/prescriptions" onClick={e=>go(e,'/patient-portal/prescriptions')}>نسخه‌های من</a><a className={pageKey==='records'?'active':''} href="/patient-portal/records" onClick={e=>go(e,'/patient-portal/records')}>سوابق درمان</a></div>
+  <section className="portal-list-section"><h2>{pageKey==='records'?'سوابق درمان':'نسخه‌های ثبت‌شده'}</h2><p role="status" className="portal-info-note">اطلاعات در دسترس نیست؛ اتصال به مرجع مجاز پرونده سلامت و نسخه‌نویسی برقرار نشده است. این وضعیت به معنی نبود سابقه یا نسخه نیست.</p></section>
+  <p>دسترسی به پرونده نیازمند اختیار معتبر و کنترل مستقل داده است.</p><a href="/patient-app/support">پیگیری از پشتیبانی</a>
+ </section>;
+ if(pageKey==='credit')return <section className="portal-page" aria-labelledby="portal-page-title">
+  <header className="portal-page-heading"><div><h1 id="portal-page-title" tabIndex={-1}>حمایت درمانی</h1><p>اعتبار درمانی و گردش مالی حساب</p></div></header>
+  <section className="wallet-hero"><div><span>اعتبار حمایتی ترنم</span><strong>—</strong><small>موجودی قابل تأیید نیست</small></div></section>
+  <section className="portal-list-section"><h2>گردش اعتبار و سهم بیمه</h2><p role="status" className="portal-info-note">منبع مالی و استحقاق بیمه هنوز متصل نیست. هیچ مبلغ، تراکنش، سهم بیمه یا موجودی صفر فرض نمی‌شود.</p></section><a href="/patient-app/support">پیگیری از پشتیبانی</a>
+ </section>;
+ if(pageKey==='referrals')return <section className="portal-page" aria-labelledby="portal-page-title">
+  <header className="portal-page-heading"><div><h1 id="portal-page-title" tabIndex={-1}>ارجاع‌های من</h1><p>پیگیری ارجاع‌های صادرشده توسط مرجع مجاز</p></div></header>
+  <section className="portal-list-section"><h2>فهرست ارجاع‌ها</h2><p role="status" className="portal-info-note">مرجع معتبر ارجاع هنوز متصل نیست؛ وضعیت ارجاع‌ها نامشخص است و هیچ ارجاع یا توصیه درمانی فرض نمی‌شود.</p></section><a href="/patient-app/support">پیگیری از پشتیبانی</a>
+ </section>;
+ return null;
 }
