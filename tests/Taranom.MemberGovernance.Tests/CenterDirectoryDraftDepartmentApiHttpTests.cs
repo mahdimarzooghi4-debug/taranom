@@ -16,8 +16,8 @@ public sealed class CenterDirectoryDraftDepartmentApiHttpTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var setup = new AppointmentApiFixture(ct);
-        var center = "department-center-" + Guid.NewGuid().ToString("N");
-        var other = "department-other-" + Guid.NewGuid().ToString("N");
+        var center = "center-department-" + Guid.NewGuid().ToString("N");
+        var other = "center-department-other-" + Guid.NewGuid().ToString("N");
         var subject = "department-roster-" + Guid.NewGuid().ToString("N");
         var foreign = "department-foreign-" + Guid.NewGuid().ToString("N");
         await setup.GrantAsync(subject, "CenterRosterManage", center, ct);
@@ -32,6 +32,11 @@ public sealed class CenterDirectoryDraftDepartmentApiHttpTests
         var relation = doctor + "/department-drafts/department-a";
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(list, ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await outsider.GetAsync(list, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync(list, ct)).StatusCode);
+        // A grant without a canonical center must remain denied (fixture does not seed this prefix).
+        var orphan = "unregistered-department-" + Guid.NewGuid().ToString("N");
+        await setup.GrantAsync(subject, "CenterRosterManage", orphan, ct);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(Root(orphan) + "/department-drafts", ct)).StatusCode);
 
         var id = Guid.NewGuid();
         var first = new { requestId = id, expectedRevision = 0L, displayName = "بخش اعلامی" };
@@ -124,7 +129,7 @@ public sealed class CenterDirectoryDraftDepartmentApiHttpTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var setup = new AppointmentApiFixture(ct);
-        var center = "department-page-" + Guid.NewGuid().ToString("N");
+        var center = "center-department-page-" + Guid.NewGuid().ToString("N");
         var subject = "department-writer-" + Guid.NewGuid().ToString("N");
         await setup.GrantAsync(subject, "CenterRosterManage", center, ct);
         using var owner = setup.AuthenticatedIdentityClient(subject);

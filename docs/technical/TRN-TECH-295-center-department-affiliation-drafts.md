@@ -15,3 +15,7 @@ TRN-BIZ-053/054/055 establish one clinical center with multiple departments, man
 - Frontend connection is a separate follow-up; no claim that the department UI is live. No new real healthcare data, verification, publication, authorization, finance, or release.
 
 Exact-head CI and technical review remain required. Keep PR Draft/Open; no merge, Stage, formal QA Gate, Release or Production.
+
+## CI recovery — canonical test fixture
+
+Exact head dea4078752e1187b29f85c2b314ab1d61f6aa179 failed two new department HTTP tests in both runs 48582996971 and 48582997013. Existing AppointmentApiFixture.GrantAsync seeds a canonical test center only for scope references beginning with `center`; the three new fixture references incorrectly began with `department`. The central authorization source correctly returned 403 for unregistered centers. Use `center-department-*` fixture references, assert authorized read and separately assert an orphan grant without a canonical center remains denied. No runtime policy, database schema, or production code change; retain all existing assertions. Re-run both exact-head workflows before any frontend integration.
