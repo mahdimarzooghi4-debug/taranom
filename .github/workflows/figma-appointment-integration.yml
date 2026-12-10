@@ -79,11 +79,13 @@ jobs:
           -class Taranom.MemberGovernance.Tests.AppointmentPostgresStoreTests
           -class Taranom.MemberGovernance.Tests.AppointmentSchedulingTests
           -class Taranom.MemberGovernance.Tests.MemberProfileApiHttpTests
+          -class Taranom.MemberGovernance.Tests.MemberProfileMembershipPreparationApiHttpTests
           -class Taranom.MemberGovernance.Tests.MemberSupportApiHttpTests
           -class Taranom.MemberGovernance.Tests.MemberNotificationApiHttpTests
           -class Taranom.MemberGovernance.Tests.MemberGroupDraftApiHttpTests
           -class Taranom.MemberGovernance.Tests.MemberGroupInvitationApiHttpTests
           -class Taranom.MemberGovernance.Tests.CenterDirectoryDraftApiHttpTests
+          -class Taranom.MemberGovernance.Tests.CenterDirectoryDraftDepartmentApiHttpTests
           -class Taranom.MemberGovernance.Tests.AdminCenterRegistryApiHttpTests
           -class Taranom.MemberGovernance.Tests.CenterManagerRequestApiHttpTests
           -class Taranom.MemberGovernance.Tests.CenterManagerCaseWorkspaceApiHttpTests

@@ -389,6 +389,7 @@ app.MapGet("/api/v1/me/available-appointment-centers", async (
 }).RequireAuthorization(IdentityAppointmentScopesPolicy);
 
 app.MapCenterDirectoryDraftEndpoints(IdentityAppointmentScopesPolicy);
+app.MapCenterDepartmentDraftEndpoints();
 app.MapMemberProfileEndpoints(IdentityAppointmentScopesPolicy);
 app.MapMemberMembershipPreparationEndpoints(IdentityAppointmentScopesPolicy);
 app.MapMemberGroupDraftEndpoints(IdentityAppointmentScopesPolicy);
@@ -685,6 +686,25 @@ public sealed class AppointmentDatabaseBootstrap(
                 updated_at timestamptz NOT NULL DEFAULT now(),
                 PRIMARY KEY (center_ref, doctor_ref)
             );
+            CREATE TABLE IF NOT EXISTS taranom_center_department_draft_event (
+                center_ref text NOT NULL REFERENCES taranom_canonical_center(center_ref),
+                department_ref text NOT NULL,
+                doctor_ref text NOT NULL DEFAULT '',
+                revision bigint NOT NULL CHECK (revision > 0),
+                display_name text NULL,
+                assigned boolean NULL,
+                actor_issuer text NOT NULL,
+                actor_subject text NOT NULL,
+                request_id uuid NOT NULL CHECK (request_id <> '00000000-0000-0000-0000-000000000000'),
+                fingerprint char(64) NOT NULL,
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                CHECK ((doctor_ref='' AND display_name IS NOT NULL AND assigned IS NULL)
+                    OR (doctor_ref<>'' AND display_name IS NULL AND assigned IS NOT NULL)),
+                PRIMARY KEY (center_ref,department_ref,doctor_ref,revision),
+                UNIQUE (center_ref,actor_issuer,actor_subject,request_id)
+            );
+            CREATE INDEX IF NOT EXISTS ix_taranom_department_doctor_events
+                ON taranom_center_department_draft_event (center_ref,doctor_ref,department_ref,revision DESC);
             CREATE TABLE IF NOT EXISTS taranom_center_directory_draft_audit (
                 center_ref text NOT NULL,
                 actor_issuer text NOT NULL,
@@ -770,6 +790,14 @@ public sealed class AppointmentDatabaseBootstrap(
             CREATE TRIGGER trg_taranom_canonical_center_receipt_truncate
                 BEFORE TRUNCATE ON taranom_canonical_center_creation_receipt
                 FOR EACH STATEMENT EXECUTE FUNCTION taranom_reject_center_directory_audit_mutation();
+            DROP TRIGGER IF EXISTS trg_taranom_department_event_write ON taranom_center_department_draft_event;
+            CREATE TRIGGER trg_taranom_department_event_write BEFORE UPDATE OR DELETE
+                ON taranom_center_department_draft_event FOR EACH ROW
+                EXECUTE FUNCTION taranom_reject_center_directory_audit_mutation();
+            DROP TRIGGER IF EXISTS trg_taranom_department_event_truncate ON taranom_center_department_draft_event;
+            CREATE TRIGGER trg_taranom_department_event_truncate BEFORE TRUNCATE
+                ON taranom_center_department_draft_event FOR EACH STATEMENT
+                EXECUTE FUNCTION taranom_reject_center_directory_audit_mutation();
             DROP TRIGGER IF EXISTS trg_taranom_center_directory_audit_update_delete
                 ON taranom_center_directory_draft_audit;
             CREATE TRIGGER trg_taranom_center_directory_audit_update_delete
