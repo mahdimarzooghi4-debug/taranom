@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {AppointmentPage} from './figma-booking';
 import {AppointmentApiError,getMyProfile,type MemberProfile} from './taranom-api';
+import {MembershipPreparation} from './membership-preparation';
 import './patient-membership.css';
 export const membershipPaths=['/patient-app/join','/patient-app/verify','/patient-app/membership-method','/patient-app/membership-fee','/patient-app/membership-status'];
 const titles=['ورود یا عضویت','تأیید هویت','روش عضویت','حق عضویت','وضعیت بررسی عضویت'];
@@ -25,6 +26,7 @@ export function PatientMembership(){
    <a href="/patient-app/complete-profile">تکمیل یا اصلاح مشخصات</a></>}
    <button type="button" disabled={load.kind==='loading'} onClick={()=>{setLoad({kind:'loading'});setAttempt(x=>x+1)}}>تازه‌سازی مشخصات</button><p>مشخصات اعلامی، تأیید هویت یا عضویت رسمی نیست.</p>
   </section>
+  {index===4&&profile&&<MembershipPreparation profileRevision={profile.revision}/>}
   <section aria-label="احراز هویت"><h2>احراز هویت</h2><p>در انتظار اتصال مرجع مجاز احراز هویت؛ تأیید شماره همراه یا هویت در این صفحه انجام نمی‌شود.</p><p>در صورت عدم تطابق، اصلاح اطلاعات و احراز مجدد لازم است.</p></section>
   <section aria-label="روش تأمین حق عضویت"><h2>روش تأمین حق عضویت</h2><p>عضویت فردی؛ یا پرداخت حق عضویت توسط معرف، نهاد حمایتی یا سازمان طبق قرارداد معتبر.</p><p>عضویت و کیف پول درمانی متعلق به شخص است؛ پرداخت‌کننده به‌صرف پرداخت صاحب دسترسی درمانی یا اعتبار شخص نمی‌شود.</p><p>پرداخت‌کنندهٔ این حساب: تأیید نشده.</p><a href="/patient-app/group-members">مدیریت دعوت افراد همراه</a></section>
   <section aria-label="پرداخت حق عضویت"><h2>پرداخت حق عضویت</h2><p>مبلغ مصوب و وضعیت پرداخت از مرجع مالی متصل دریافت نشده است.</p><button disabled type="button">پرداخت حق عضویت</button></section>

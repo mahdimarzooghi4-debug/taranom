@@ -390,6 +390,7 @@ app.MapGet("/api/v1/me/available-appointment-centers", async (
 
 app.MapCenterDirectoryDraftEndpoints(IdentityAppointmentScopesPolicy);
 app.MapMemberProfileEndpoints(IdentityAppointmentScopesPolicy);
+app.MapMemberMembershipPreparationEndpoints(IdentityAppointmentScopesPolicy);
 app.MapMemberGroupDraftEndpoints(IdentityAppointmentScopesPolicy);
 app.MapMemberGroupInvitationEndpoints(IdentityAppointmentScopesPolicy);
 app.MapMemberSupportEndpoints(IdentityAppointmentScopesPolicy);
@@ -599,6 +600,17 @@ public sealed class AppointmentDatabaseBootstrap(
                 birth_date date NULL,
                 city text NOT NULL,
                 PRIMARY KEY (issuer,subject)
+            );
+            CREATE TABLE IF NOT EXISTS taranom_member_membership_preparation (
+                sequence_no bigint GENERATED ALWAYS AS IDENTITY,
+                issuer text NOT NULL,
+                subject text NOT NULL,
+                request_id uuid NOT NULL CHECK (request_id <> '00000000-0000-0000-0000-000000000000'),
+                profile_revision bigint NOT NULL CHECK (profile_revision > 0),
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+                PRIMARY KEY (issuer,subject,request_id),
+                UNIQUE (issuer,subject,profile_revision),
+                UNIQUE (sequence_no)
             );
             CREATE TABLE IF NOT EXISTS taranom_member_profile_audit (
                 issuer text NOT NULL,

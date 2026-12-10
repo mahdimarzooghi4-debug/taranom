@@ -249,3 +249,22 @@ export async function getMySentInvitationActivity(
   throw new Error('گزارش دعوت‌های ارسالی معتبر نیست.');
  return r;
 }
+
+export type MembershipPreparationDraft={requestId:string;profileRevision:number;createdAt:string};
+export type MembershipPreparationRead={currentProfileRevision:number;draft:MembershipPreparationDraft|null};
+export type MembershipPreparationCommand={requestId:string;expectedProfileRevision:number};
+const preparationUuid=(v:unknown)=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)&&v!=='00000000-0000-0000-0000-000000000000';
+function validPreparationDraft(v:MembershipPreparationDraft):boolean{
+ return !!v&&Object.keys(v).length===3&&preparationUuid(v.requestId)&&Number.isSafeInteger(v.profileRevision)&&v.profileRevision>0&&typeof v.createdAt==='string'&&Number.isFinite(Date.parse(v.createdAt));
+}
+export async function getMembershipPreparation(signal?:AbortSignal,requestId?:string){
+ const result=await api<MembershipPreparationRead>('/api/v1/me/membership-preparation'+(requestId?'?requestId='+encodeURIComponent(requestId):''),{signal});
+ if(!result||Object.keys(result).length!==2||!Number.isSafeInteger(result.currentProfileRevision)||result.currentProfileRevision<0||
+ !(result.draft===null||validPreparationDraft(result.draft)&&result.draft.profileRevision<=result.currentProfileRevision&&(!requestId||result.draft.requestId===requestId)))throw new Error('پاسخ پیش‌نویس عضویت معتبر نیست.');
+ return result;
+}
+export async function recordMembershipPreparation(command:MembershipPreparationCommand,signal?:AbortSignal){
+ const result=await api<{outcome:string;draft:MembershipPreparationDraft}>('/api/v1/me/membership-preparation',{method:'POST',signal,body:JSON.stringify(command)});
+ if(!result||Object.keys(result).length!==2||!['Applied','Replayed'].includes(result.outcome)||!validPreparationDraft(result.draft)||result.draft.requestId!==command.requestId||result.draft.profileRevision!==command.expectedProfileRevision)throw new Error('پاسخ ثبت پیش‌نویس قابل تأیید نیست.');
+ return result;
+}
