@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 test('PATIENT-API: own appointments load and patient cancellation persists visibly',async({page})=>{
+ // Keep the booked fixture in the future regardless of the CI runner's date.
+ await page.clock.setFixedTime(new Date('2026-11-19T09:00:00Z'));
  await page.addInitScript(()=>{Object.defineProperty(window,'taranomSession',{value:{getAccessToken:()=> 'synthetic-ci-token'}})});
  let cancelled=false;const methods:string[]=[];
  await page.route('**/api/v1/**',async route=>{const req=route.request(),url=new URL(req.url());methods.push(req.method()+' '+url.pathname);expect(req.headers().authorization).toBe('Bearer synthetic-ci-token');
