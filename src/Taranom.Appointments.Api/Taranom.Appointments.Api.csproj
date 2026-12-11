@@ -4,5 +4,6 @@
     <ProjectReference Include="../Taranom.AppointmentScheduling.Postgres/Taranom.AppointmentScheduling.Postgres.csproj" />
     <ProjectReference Include="../Taranom.PanelAccess.AspNetCore/Taranom.PanelAccess.AspNetCore.csproj" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
   </ItemGroup>
 </Project>

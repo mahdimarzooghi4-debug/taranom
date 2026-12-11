@@ -4,7 +4,9 @@ export type MemberAppointment = {
  state: 'Booked' | 'CancelledByMember';
 };
 export interface TaranomSessionBridge {
- getAccessToken:()=>Promise<string>|string;
+ getAccessToken?:()=>Promise<string>|string;
+ useCookieSession?:boolean;
+ getCsrfToken?:()=>Promise<string>;
  beginSignIn?:()=>Promise<void>|void;
 }
 declare global { interface Window { taranomSession?: TaranomSessionBridge } }
@@ -16,22 +18,36 @@ export class AppointmentApiError extends Error {
  constructor(status:number,message:string){super(message);this.status=status}
 }
 export async function api<T>(path:string,init:RequestInit={}):Promise<T>{
+ const bridge=window.taranomSession;
  let token:string|undefined;
- try{token=await window.taranomSession?.getAccessToken()}catch{
-  init.signal?.throwIfAborted();notifySessionRequired();
-  throw new AppointmentApiError(401,'نشست ورود در دسترس نیست؛ ورود امن را دوباره آغاز کنید.');
+ try{token=await bridge?.getAccessToken?.()}catch{
+  init.signal?.throwIfAborted();
+  if(bridge?.useCookieSession!==true){
+   notifySessionRequired();
+   throw new AppointmentApiError(401,'نشست ورود در دسترس نیست؛ ورود امن را دوباره آغاز کنید.');
+  }
  }
  init.signal?.throwIfAborted();
- if(typeof token!=='string'){
-  notifySessionRequired();
-  throw new AppointmentApiError(401,'برای ادامه، ابتدا باید نشست ورود معتبر برقرار شود.');
+ token=typeof token==='string'?token.trim():'';
+ const cookieSession=!token&&bridge?.useCookieSession===true;
+ if(!cookieSession){
+  if(!token){
+   notifySessionRequired();
+   throw new AppointmentApiError(401,'برای ادامه، ابتدا باید نشست ورود معتبر برقرار شود.');
+  }
  }
- token=token.trim();
- if(!token){
-  notifySessionRequired();
-  throw new AppointmentApiError(401,'برای ادامه، ابتدا باید نشست ورود معتبر برقرار شود.');
+ const method=(init.method??'GET').toUpperCase();
+ const headers=new Headers(init.headers);
+ headers.set('Accept','application/json');
+ if(init.body)headers.set('Content-Type','application/json');
+ if(token)headers.set('Authorization','Bearer '+token);
+ if(cookieSession&&!['GET','HEAD','OPTIONS'].includes(method)){
+  if(!bridge?.getCsrfToken)throw new AppointmentApiError(403,'توکن امنیتی درخواست در دسترس نیست.');
+  const csrfToken=await bridge.getCsrfToken();
+  if(typeof csrfToken!=='string'||!csrfToken.trim())throw new AppointmentApiError(403,'توکن امنیتی درخواست معتبر نیست.');
+  headers.set('X-Taranom-CSRF',csrfToken);
  }
- const response=await fetch(path,{...init,redirect:'error',credentials:'omit',cache:'no-store',headers:{'Accept':'application/json','Authorization':'Bearer '+token,...(init.body?{'Content-Type':'application/json'}:{}),...init.headers}});
+ const response=await fetch(path,{...init,method,redirect:'error',credentials:cookieSession?'same-origin':'omit',cache:'no-store',headers});
  if(!response.ok){
   if(response.status===401)notifySessionRequired();
   throw new AppointmentApiError(response.status,response.status===401?'نشست ورود معتبر نیست یا منقضی شده است.':response.status===403?'دسترسی نوبت این حساب فعال نیست.':response.status===409?'وضعیت نوبت تغییر کرده؛ فهرست را تازه کنید.':'دریافت پاسخ سرویس نوبت‌دهی ناموفق بود.');

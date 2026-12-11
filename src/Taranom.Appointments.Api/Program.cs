@@ -21,6 +21,7 @@ builder.Services.AddSingleton<CenterAccessGrantService>();
 builder.Services.AddSingleton<AppointmentDatabaseBootstrap>();
 builder.Services.AddSingleton<IPanelAccessEvidenceSource, CentralPanelAccessEvidenceSource>();
 builder.Services.AddTaranomOidcPanelApiSecurity(builder.Configuration);
+var memberWebHostEnabled = builder.Services.AddTaranomMemberWebHost(builder.Configuration);
 builder.Services.AddAuthorization(options => options.AddPolicy(
     IdentityAppointmentScopesPolicy, policy => policy.RequireAuthenticatedUser()));
 
@@ -28,6 +29,8 @@ var app = builder.Build();
 await app.Services.GetRequiredService<AppointmentDatabaseBootstrap>()
     .InitializeAsync(app.Lifetime.ApplicationStopping);
 app.UseTaranomPanelAuthorization();
+app.UseTaranomMemberWebHost(memberWebHostEnabled);
+app.MapTaranomMemberWebHost();
 
 app.MapGet("/api/v1/me/appointment-scopes", async (
     HttpContext context,
