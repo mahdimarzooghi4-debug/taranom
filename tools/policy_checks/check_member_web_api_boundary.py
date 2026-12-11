@@ -19,9 +19,9 @@ FETCH_OPTIONS = {
     "redirect": re.compile(r"redirect\s*:\s*['\"]error['\"]"),
 }
 CLIENT_IDENTITY = {
-    "appointment-client.ts": re.compile(r"access\\.getAccessToken\\(\\)"),
+    "appointment-client.ts": re.compile(r"access\.getAccessToken\(\)"),
     "taranom-api.ts": re.compile(
-        r"window\\.taranomSession\\?\\.getAccessToken(?:\\(\\)|\\?\\.\\(\\))"
+        r"window\.taranomSession\?\.getAccessToken(?:\(\)|\?\.\(\))"
     ),
 }
 EXTERNAL_FETCH = re.compile(r"fetch\s*\(\s*['\"]https?://", re.IGNORECASE)
