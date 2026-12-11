@@ -103,7 +103,14 @@ def verify_epic_progress():
     assert all(len(e["capabilities"]) == 3 for e in body["epics"])
     assert len(body["blockedDimensions"]) == 17
     assert all(x["status"] == "BLOCKED_UNVERIFIED" for x in body["blockedDimensions"])
-    assert body["linkedNonProductionCodeTestPairs"] + body["candidatesWithoutReferences"] == 39
+    assert body["linkedNonProductionCodeTestPairs"] == 27
+    assert body["candidatesWithoutReferences"] == 12
+    recovery = next(c for e in body["epics"] for c in e["capabilities"]
+                    if c["id"] == "TRN-CAP-12-03")
+    assert recovery["evidenceClass"] == "EPHEMERAL_CI_INTEGRATION_ONLY"
+    assert recovery["codeRef"] == "tools/recovery/rehearse_ephemeral_postgres.py"
+    assert recovery["testRef"] == "tests/policy_checks/test_ephemeral_pg_recovery.py"
+    assert recovery["formallyAccepted"] is False
     assert len(body["sourceFingerprint"]) == 64
     assert headers.get("Cache-Control") == "no-store"
     assert headers.get("Access-Control-Allow-Origin") is None
