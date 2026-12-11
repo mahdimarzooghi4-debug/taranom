@@ -2,7 +2,8 @@ import {useEffect,useState} from 'react';
 
 type Row = Record<string,unknown>;
 type Inventory = {tenant:string;datasets:Row[];model_versions:Row[];evaluations:Row[];
-  training_runs:Row[];shadow_benchmarks:Row[];training_cycles:Row[];learning_plans:Row[];source_provenance:Row;
+  training_runs:Row[];shadow_benchmarks:Row[];training_cycles:Row[];learning_plans:Row[];
+  candidate_review_packets:Row[];source_provenance:Row;
   stage_admission:'DENIED';production_allowed:false;training_allowed:false;real_data_eligible:false};
 type Envelope = {contract:'TRN-TECH-142';outcome:string;syntheticOnly:true;
   adminAuthenticated:false;operatorAuthorized:false;trainingAllowed:false;
@@ -32,6 +33,27 @@ function planRow(y:unknown,tenant:string):y is Row {
   y.real_data_eligible===false&&y.training_allowed===false&&y.production_allowed===false;
 }
 function sameRow(a:Row,b:Row){return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k]);}
+function candidatePacketRow(y:unknown,tenant:string):y is Row {
+ if(!object(y)||y.contract!=='TRN-TECH-309'||y.tenant!==tenant||!isRef(y.packet_ref)||
+  !['SYNTHETIC_EVIDENCE_PREPARED','SYNTHETIC_REVIEW_PACKET_ONLY'].includes(String(y.state))||
+  !object(y.candidate)||y.candidate.kind!=='SYNTHETIC_SHADOW_ONLY'||
+  !isRef(y.candidate.model_ref)||!isRef(y.candidate.model_version_ref)||
+  !isDigest(y.candidate.artifact_sha256)||y.candidate.candidate_approved!==false||
+  y.candidate.production_allowed!==false||!object(y.lineage)||
+  !isRef(y.lineage.cycle_ref)||!isDigest(y.lineage.cycle_receipt_sha256)||
+  !isDigest(y.lineage.manifest_sha256)||!isDigest(y.lineage.benchmark_evidence_sha256)||
+  !object(y.source_summary)||!count(y.source_summary.source_count)||
+  !count(y.source_summary.training_source_count)||!count(y.source_summary.independent_evaluation_source_count)||
+  y.source_summary.claims_status!=='UNVERIFIED_SYNTHETIC_CLAIMS_ONLY'||y.source_summary.rights_verified!==false||
+  !Array.isArray(y.required_human_evidence)||y.required_human_evidence.length!==5||
+  !y.required_human_evidence.every((x:unknown)=>object(x)&&typeof x.requirement==='string'&&
+   ['NOT_VERIFIED','NOT_RECORDED','NOT_PERFORMED'].includes(String(x.status)))||
+  y.human_review_state!=='NOT_RECORDED'||y.clinical_evaluation!==false||
+  y.candidate_approved!==false||y.production_allowed!==false||!isDigest(y.packet_sha256)||
+  !['SYNTHETIC_REVIEW_PACKET_PREPARED','REPLAY_SYNTHETIC_REVIEW_PACKET','SYNTHETIC_REVIEW_PACKET_ONLY'].includes(String(y.status)))return false;
+ return true;
+}
+
 function provenanceRow(y:unknown,tenant:string):y is Row {
  return object(y)&&y.tenant===tenant&&y.status==='UNVERIFIED_SYNTHETIC_CLAIMS_ONLY'&&
   count(y.recorded_test_source_count)&&count(y.retired_test_source_count)&&
@@ -70,7 +92,8 @@ function validInventory(raw:unknown,tenant:string):raw is Inventory {
   x.real_data_eligible!==false||!Array.isArray(x.datasets)||
   !Array.isArray(x.model_versions)||!Array.isArray(x.evaluations)||
   !Array.isArray(x.training_runs)||!Array.isArray(x.shadow_benchmarks)||
-  !Array.isArray(x.training_cycles)||!Array.isArray(x.learning_plans)||!provenanceRow(x.source_provenance,tenant))return false;
+  !Array.isArray(x.training_cycles)||!Array.isArray(x.learning_plans)||
+  !Array.isArray(x.candidate_review_packets)||!provenanceRow(x.source_provenance,tenant))return false;
  return x.datasets.every(y=>y&&y.status==='UNVERIFIED_SYNTHETIC'&&
    typeof y.version_ref==='string'&&ref.test(y.version_ref))&&
   x.model_versions.every(y=>y&&y.status==='UNVERIFIED_OFFLINE'&&
@@ -92,7 +115,12 @@ function validInventory(raw:unknown,tenant:string):raw is Inventory {
    x.model_versions!.some(m=>m.model_ref===y.model_ref&&m.version_ref===y.model_version_ref&&m.dataset_ref===y.dataset_ref&&m.artifact_sha256===y.artifact_sha256)&&
    x.training_runs!.some(t=>t.training_ref===y.training_ref&&t.model_ref===y.model_ref&&t.version_ref===y.model_version_ref&&t.artifact_sha256===y.artifact_sha256)&&
    x.shadow_benchmarks!.some(b=>b.benchmark_ref===y.benchmark_ref&&b.training_ref===y.training_ref&&
-    ['baseline_mse','shadow_mse','baseline_mae','shadow_mae'].every(k=>b[k]===y[k])));
+    ['baseline_mse','shadow_mse','baseline_mae','shadow_mae'].every(k=>b[k]===y[k])))&&
+  x.candidate_review_packets.every(y=>candidatePacketRow(y,tenant)&&
+   x.training_cycles!.some(c=>c.cycle_ref===y.lineage.cycle_ref&&c.model_ref===y.candidate.model_ref&&
+    c.model_version_ref===y.candidate.model_version_ref&&c.artifact_sha256===y.candidate.artifact_sha256&&
+    c.benchmark_evidence_sha256===y.lineage.benchmark_evidence_sha256))&&
+  new Set(x.candidate_review_packets.map(y=>y.packet_ref)).size===x.candidate_review_packets.length;
 }
 const base='/internal/ai-test/v1';
 export function OfflineAiQaApp(){
@@ -233,6 +261,27 @@ export function OfflineAiQaApp(){
   }catch{setFeedback('نتیجه اجرای طرح تأیید نشد؛ رجیستری را بازخوانی کنید. اجرای مجدد خودکار انجام نمی‌شود.');}
   finally{setBusy(false);}
  }
+ async function prepareCandidatePacket(cycle:Row){
+  if(busy||!cycleRow(cycle,tenant))return;
+  const suffix=String(cycle.cycle_ref).slice(5);
+  const packetRef='test:review-'+suffix;
+  const requestRef='test:review-request-'+suffix;
+  setBusy(true);setRows(null);
+  try{
+   const receipt=await call('/candidate-review-packets',{tenant,packet_ref:packetRef,request_ref:requestRef,cycle_ref:cycle.cycle_ref});
+   if(!candidatePacketRow(receipt,tenant)||receipt.packet_ref!==packetRef||
+    receipt.lineage.cycle_ref!==cycle.cycle_ref||receipt.status==='SYNTHETIC_REVIEW_PACKET_ONLY')
+    throw Error('UNVERIFIED_CANDIDATE_REVIEW_PACKET');
+   const data=await call('/inventory?tenant='+encodeURIComponent(tenant));
+   if(!validInventory(data,tenant))throw Error('UNVERIFIED_INVENTORY');
+   const saved=data.candidate_review_packets.find(x=>x.packet_ref===packetRef);
+   if(!saved||JSON.stringify({...receipt,status:'SYNTHETIC_REVIEW_PACKET_ONLY'})!==JSON.stringify(saved))
+    throw Error('CANDIDATE_PACKET_NOT_CONFIRMED');
+   setRows(data);
+   setFeedback('بسته شواهد آزمایشی ذخیره و از رجیستری بازخوانی شد؛ بازبینی انسانی هنوز ثبت نشده است.');
+  }catch{setFeedback('بسته شواهد تأیید نشد؛ رجیستری را بازخوانی کنید. تکرار خودکار انجام نمی‌شود.');}
+  finally{setBusy(false);}
+ }
  async function submit(kind:'dataset'|'model'|'eval'|'train'|'benchmark'){
   if(!acceptable||busy||!Number.isFinite(Number(predicted)))return;
   setBusy(true);setRows(null);
@@ -318,15 +367,24 @@ export function OfflineAiQaApp(){
     <ul>{rows.training_cycles.map(x=><li key={String(x.cycle_ref)} data-testid="ai-cycle-receipt">
      چرخه: <bdi>{String(x.cycle_ref)}</bdi> — Dataset: <bdi>{String(x.dataset_ref)}</bdi> — نسخه مدل: <bdi>{String(x.model_version_ref)}</bdi> — Baseline MSE {String(x.baseline_mse)} / Shadow MSE {String(x.shadow_mse)}؛ تأیید مدل: خیر
      <details><summary>شواهد نسخه و ارزیابی</summary><p>Artifact SHA-256: <bdi>{String(x.artifact_sha256)}</bdi></p><p>Dataset manifest SHA-256: <bdi>{String(x.manifest_sha256)}</bdi></p><p>Benchmark SHA-256: <bdi>{String(x.benchmark_evidence_sha256)}</bdi></p></details>
+     <button disabled={busy} onClick={()=>void prepareCandidatePacket(x)}>آماده‌سازی بسته شواهد بازبینی انسانی</button>
     </li>)}</ul>
     <h3>طرح‌های یادگیری ثبت‌شده</h3>
     <ul>{rows.learning_plans.map(x=><li key={String(x.plan_ref)} data-testid="ai-learning-plan-row">
      <bdi>{String(x.plan_ref)}</bdi> — نسخه {String(x.revision)} — {x.enabled_for_fixture_tick?'فعال برای اجرای آزمایشی':'متوقف'} — {String(x.selected_source_count)} منبع انتخاب‌شده
      <details><summary>اثر انگشت طرح</summary><bdi>{String(x.plan_sha256)}</bdi></details>
     </li>)}</ul>
+    <h3>بسته‌های شواهد برای بازبینی انسانی</h3>
+    <ul>{rows.candidate_review_packets.map(x=><li key={String(x.packet_ref)} data-testid="ai-candidate-review-packet">
+     نسخه <bdi>{String(x.candidate.model_version_ref)}</bdi> — وضعیت: فقط بسته آزمایشی — بازبینی انسانی: ثبت نشده
+     <details><summary>موارد لازم برای بازبینی و اثر انگشت</summary>
+      <p>اثر انگشت بسته: <bdi>{String(x.packet_sha256)}</bdi></p>
+      {x.required_human_evidence.map((item:Row)=><p key={String(item.requirement)}>{String(item.requirement)}: {String(item.status)}</p>)}
+     </details>
+    </li>)}</ul>
     <strong>مدل عملیاتی: هیچ؛ آموزش واقعی ممنوع؛ تأیید پزشکی: انجام نشده</strong>
    </section>}
-   <footer>TRN-TECH-141/142/143/144 | فقط localhost و داده ساختگی | بدون حق مدیریت Production</footer>
+   <footer>TRN-TECH-141/142/143/144/309 | فقط localhost و داده ساختگی | بدون حق مدیریت Production</footer>
   </main>
  </>;
 }

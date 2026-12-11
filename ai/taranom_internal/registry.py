@@ -302,6 +302,8 @@ class OfflineRegistry:
         bootstrap_cycle(self)
         from .learning_plan import bootstrap as bootstrap_plan
         bootstrap_plan(self)
+        from .candidate_review import bootstrap as bootstrap_candidate_review
+        bootstrap_candidate_review(self)
 
     def freeze_dataset(self,claim):
         c=_mapping(claim,("tenant","version_ref","purpose_ref","category_ref","request_ref","sources"))
@@ -421,7 +423,10 @@ class OfflineRegistry:
             cycles=cycle_inventory(con,tenant)
             from .learning_plan import inventory_in_transaction as plan_inventory
             plans=plan_inventory(con,tenant)
+            from .candidate_review import inventory_in_transaction as review_inventory
+            candidate_review_packets=review_inventory(con,tenant)
         return {"tenant":tenant,"datasets":datasets,"model_versions":models,
-                "evaluations":evaluations,**shadow,"training_cycles":cycles,"learning_plans":plans,"source_provenance":provenance,"stage_admission":"DENIED",
+                "evaluations":evaluations,**shadow,"training_cycles":cycles,"learning_plans":plans,
+                "candidate_review_packets":candidate_review_packets,"source_provenance":provenance,"stage_admission":"DENIED",
                 "production_allowed":False,"training_allowed":False,
                 "real_data_eligible":False}
