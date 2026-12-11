@@ -78,10 +78,14 @@ test('ENGINEERING157-01 real .NET joins 39 proposals and 19 outside dependencies
  expect(r.status()).toBe(200);
  const x=await r.json();
  expect(x.engineeringCandidates).toHaveLength(39);
- expect(x.technicalReferencesPresent).toBe(26);
- expect(x.technicalReferencesMissing).toBe(13);
+ expect(x.technicalReferencesPresent).toBe(27);
+ expect(x.technicalReferencesMissing).toBe(12);
  expect(x.engineeringCandidates.filter((c:{evidenceLane:string})=>
-  c.evidenceLane==='MISSING_CODE_TEST_REFERENCE')).toHaveLength(13);
+  c.evidenceLane==='MISSING_CODE_TEST_REFERENCE')).toHaveLength(12);
+ const recovery=x.engineeringCandidates.find((c:{id:string})=>c.id==='TRN-CAP-12-03');
+ expect(recovery).toMatchObject({evidenceClass:'EPHEMERAL_CI_INTEGRATION_ONLY',
+  codeRef:'tools/recovery/rehearse_ephemeral_postgres.py',
+  testRef:'tests/policy_checks/test_ephemeral_pg_recovery.py',formalAcceptanceObserved:false});
  expect(x.engineeringCandidates.every((c:{engineeringReadiness:string,formalAcceptanceObserved:boolean,relatedUnverifiedRequirements:string[]})=>
   c.engineeringReadiness==='NOT_ESTABLISHED'&&
   c.formalAcceptanceObserved===false&&c.relatedUnverifiedRequirements.length>0)).toBe(true);
@@ -92,15 +96,18 @@ test('ENGINEERING157-02 real Persian browser distinguishes nonproduction refs fr
  await page.goto('/operations/dependencies');
  await expect(page.locator('[data-engineering-candidate]')).toHaveCount(39);
  await page.getByLabel('نوع فاصله فنی').selectOption('MISSING_CODE_TEST_REFERENCE');
- await expect(page.locator('[data-engineering-candidate]')).toHaveCount(13);
+ await expect(page.locator('[data-engineering-candidate]')).toHaveCount(12);
  await page.getByLabel('حوزه Epic').selectOption('TRN-EP-01');
  await expect(page.locator('[data-engineering-candidate]')).toHaveCount(1);
  await expect(page.getByTestId('engineering-count')).toContainText('آمادگی مهندسی همه نامشخص');
  await page.getByLabel('نوع فاصله فنی').selectOption('NONPRODUCTION_REFERENCE_ONLY');
  await expect(page.locator('[data-engineering-candidate]')).toHaveCount(2);
  await page.getByLabel('حوزه Epic').selectOption('ALL');
- await expect(page.locator('[data-engineering-candidate]')).toHaveCount(26);
+ await expect(page.locator('[data-engineering-candidate]')).toHaveCount(27);
  await expect(page.getByRole('note')).toContainText('DENIED_BY_DEFAULT');
+ const recovery=page.locator('[data-engineering-candidate]').filter({hasText:'TRN-CAP-12-03'});
+ await expect(recovery).toContainText('EPHEMERAL_CI_INTEGRATION_ONLY');
+ await expect(recovery).toContainText('rehearse_ephemeral_postgres.py');
 });
 test('ENGINEERING157-03 fake engineering readiness or missing candidate fails closed and clears display',async({page})=>{
  await page.goto('/operations/dependencies');

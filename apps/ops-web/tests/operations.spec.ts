@@ -180,7 +180,10 @@ test('PROGRESS107-01 real Ops API projects all 39 unaccepted candidate evidence 
  expect(body.provisionalCapabilities).toBe(39);
  expect(body.epics.flatMap((e:{capabilities:unknown[]})=>e.capabilities)).toHaveLength(39);
  expect(body.blockedDimensions).toHaveLength(17);
- expect(body.linkedNonProductionCodeTestPairs+body.candidatesWithoutReferences).toBe(39);
+ expect(body.linkedNonProductionCodeTestPairs).toBe(27);
+ expect(body.candidatesWithoutReferences).toBe(12);
+ const recovery=body.epics.flatMap((e:{capabilities:{id:string,evidenceClass:string,codeRef:string,testRef:string,formallyAccepted:boolean}[]})=>e.capabilities).find((c:{id:string})=>c.id==='TRN-CAP-12-03');
+ expect(recovery).toMatchObject({evidenceClass:'EPHEMERAL_CI_INTEGRATION_ONLY',codeRef:'tools/recovery/rehearse_ephemeral_postgres.py',testRef:'tests/policy_checks/test_ephemeral_pg_recovery.py',formallyAccepted:false});
  expect(body.overallImplementationCompletionPct).toBeNull();
  expect(body.formalAcceptancePct).toBeNull();
  expect(body.weightsApproved).toBe(false);
@@ -194,8 +197,11 @@ test('PROGRESS107-02 real Persian React Operations displays complete filterable 
  await expect(page.getByRole('heading',{name:'میز عملیاتی شواهد پیشرفت ترنم'})).toBeVisible();
  await expect(page.getByTestId('progress-source-status')).toContainText('تصویب‌نشده');
  await expect(page.locator('[data-progress-epic]')).toHaveCount(13);
+ await page.getByLabel('نوع شاهد فنی').selectOption('EPHEMERAL_CI_INTEGRATION_ONLY');
+ await expect(page.locator('[data-progress-capability]')).toHaveCount(1);
+ await expect(page.locator('[data-progress-capability]')).toContainText('آزمون یکپارچهٔ موقت CI');
  await page.getByLabel('نوع شاهد فنی').selectOption('NO_EVIDENCE');
- await expect(page.locator('[data-progress-capability]')).toHaveCount(13);
+ await expect(page.locator('[data-progress-capability]')).toHaveCount(12);
  await page.getByLabel('نوع شاهد فنی').selectOption('ALL');
  await page.getByLabel('جست‌وجوی Epic و معیار').fill('TRN-CAP-01-02');
  await expect(page.locator('[data-progress-epic]')).toHaveCount(1);
