@@ -20,7 +20,7 @@ def main(args=None):
     cmd.add_parser("init")
     listing=cmd.add_parser("inventory")
     listing.add_argument("--tenant",required=True)
-    for name in ("freeze-dataset","build-dataset","run-cycle","register-model","evaluate",
+    for name in ("freeze-dataset","build-dataset","run-cycle","configure-learning-plan","tick-learning-plan","register-model","evaluate",
                  "train-shadow","benchmark-shadow",
                  "register-source-claim","retire-source"):
         item=cmd.add_parser(name)
@@ -42,12 +42,15 @@ def main(args=None):
             from .training import fit, compare
             from .dataset_builder import build
             from .cycle import run_cycle
+            from .learning_plan import configure,tick
             from .provenance import register,retire
             command={"register-source-claim":lambda value:register(registry,value),
                      "retire-source":lambda value:retire(registry,value),
                      "freeze-dataset":registry.freeze_dataset,
                      "build-dataset":lambda value:build(registry,value),
                      "run-cycle":lambda value:run_cycle(registry,value),
+                     "configure-learning-plan":lambda value:configure(registry,value),
+                     "tick-learning-plan":lambda value:tick(registry,value),
                      "register-model":registry.register_model,
                      "evaluate":registry.evaluate_synthetic,
                      "train-shadow":lambda value:fit(registry,value),

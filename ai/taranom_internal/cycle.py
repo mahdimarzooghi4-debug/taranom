@@ -133,7 +133,7 @@ def read_cycle(con,tenant,cycle_ref):
     except (ValueError,TypeError,RecursionError,KeyError) as exc:
         raise RegistryRejected("SYNTHETIC_CYCLE_INTEGRITY_CHANGED") from exc
 
-def run_cycle(registry,raw):
+def run_cycle_in_transaction(registry,con,raw):
     c=_mapping(raw,("tenant","cycle_ref","request_ref","dataset_build","training","benchmark"))
     for key in ("tenant","cycle_ref","request_ref"):_ref(c[key])
     tenant=c["tenant"]
@@ -149,31 +149,37 @@ def run_cycle(registry,raw):
     _ref(benchmark["benchmark_ref"]);_ref(benchmark["request_ref"])
     identity=_identity(c)
     request_sha=_hash(identity)
+    built=build_in_transaction(registry,con,build)
+    train_claim={**training,"dataset_ref":built["version_ref"]}
+    trained=fit_in_transaction(con,train_claim)
+    benchmark_claim={**benchmark,"training_ref":training["training_ref"]}
+    compare_in_transaction(con,benchmark_claim)
+    verified,packet=read_benchmark(con,tenant,benchmark["benchmark_ref"])
+    result=_receipt(tenant,c["cycle_ref"],request_sha,built,training,verified,
+                    trained["artifact_sha256"],packet)
+    existing=con.execute("""SELECT cycle_ref,request_sha FROM synthetic_training_cycles
+        WHERE tenant=? AND request_ref=?""",(tenant,c["request_ref"])).fetchone()
+    if existing:
+        if existing!=(c["cycle_ref"],request_sha):
+            raise RegistryRejected("CONFLICTING_SYNTHETIC_CYCLE_REPLAY")
+        saved=read_cycle(con,tenant,c["cycle_ref"])
+        if saved!=result:
+            raise RegistryRejected("SYNTHETIC_CYCLE_RESULT_CHANGED")
+        return {**saved,"status":"REPLAY_SYNTHETIC_CYCLE"}
+    if con.execute("""SELECT 1 FROM synthetic_training_cycles
+        WHERE tenant=? AND cycle_ref=?""",(tenant,c["cycle_ref"])).fetchone():
+        raise RegistryRejected("SYNTHETIC_CYCLE_REF_ALREADY_USED")
+    con.execute("INSERT INTO synthetic_training_cycles VALUES(?,?,?,?,?,?,?,?)",(
+        tenant,c["cycle_ref"],c["request_ref"],_canonical(c),request_sha,
+        _canonical(result),_hash(result),"SYNTHETIC_CYCLE_COMPLETED"))
+    return {**result,"status":"SYNTHETIC_CYCLE_COMPLETED"}
+
+def run_cycle(registry,raw):
+    c=_mapping(raw,("tenant","cycle_ref","request_ref","dataset_build","training","benchmark"))
+    if _ref(c["cycle_ref"]).startswith("test:plan-") or _ref(c["request_ref"]).startswith("test:plan-"):
+        raise RegistryRejected("LEARNING_PLAN_NAMESPACE_RESERVED")
     with registry.transaction() as con:
-        built=build_in_transaction(registry,con,build)
-        train_claim={**training,"dataset_ref":built["version_ref"]}
-        trained=fit_in_transaction(con,train_claim)
-        benchmark_claim={**benchmark,"training_ref":training["training_ref"]}
-        compare_in_transaction(con,benchmark_claim)
-        verified,packet=read_benchmark(con,tenant,benchmark["benchmark_ref"])
-        result=_receipt(tenant,c["cycle_ref"],request_sha,built,training,verified,
-                        trained["artifact_sha256"],packet)
-        existing=con.execute("""SELECT cycle_ref,request_sha FROM synthetic_training_cycles
-            WHERE tenant=? AND request_ref=?""",(tenant,c["request_ref"])).fetchone()
-        if existing:
-            if existing!=(c["cycle_ref"],request_sha):
-                raise RegistryRejected("CONFLICTING_SYNTHETIC_CYCLE_REPLAY")
-            saved=read_cycle(con,tenant,c["cycle_ref"])
-            if saved!=result:
-                raise RegistryRejected("SYNTHETIC_CYCLE_RESULT_CHANGED")
-            return {**saved,"status":"REPLAY_SYNTHETIC_CYCLE"}
-        if con.execute("""SELECT 1 FROM synthetic_training_cycles
-            WHERE tenant=? AND cycle_ref=?""",(tenant,c["cycle_ref"])).fetchone():
-            raise RegistryRejected("SYNTHETIC_CYCLE_REF_ALREADY_USED")
-        con.execute("INSERT INTO synthetic_training_cycles VALUES(?,?,?,?,?,?,?,?)",(
-            tenant,c["cycle_ref"],c["request_ref"],_canonical(c),request_sha,
-            _canonical(result),_hash(result),"SYNTHETIC_CYCLE_COMPLETED"))
-        return {**result,"status":"SYNTHETIC_CYCLE_COMPLETED"}
+        return run_cycle_in_transaction(registry,con,raw)
 
 def inventory_in_transaction(con,tenant):
     tenant=_ref(tenant)
