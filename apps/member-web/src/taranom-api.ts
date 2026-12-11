@@ -44,7 +44,7 @@ export class AppointmentApiError extends Error {
 export async function api<T>(path:string,init:RequestInit={}):Promise<T>{
  const bridge=window.taranomSession;
  let token:string|undefined;
- try{token=await window.taranomSession?.getAccessToken()}catch{
+ try{token=await window.taranomSession?.getAccessToken?.()}catch{
   init.signal?.throwIfAborted();
   if(bridge?.useCookieSession!==true){
    notifySessionRequired();
