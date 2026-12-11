@@ -147,10 +147,13 @@ class Handler(BaseHTTPRequestHandler):
         from .training import fit, compare
         from .provenance import register,retire
         from .cycle import run_cycle
+        from .learning_plan import configure,tick
         actions={BASE+"/source-claims":lambda body:register(self.registry,body),
                  BASE+"/source-retire":lambda body:retire(self.registry,body),
                  BASE+"/datasets":self.registry.freeze_dataset,
                  BASE+"/training-cycles":lambda body:run_cycle(self.registry,body),
+                 BASE+"/learning-plans":lambda body:configure(self.registry,body),
+                 BASE+"/learning-plan-ticks":lambda body:tick(self.registry,body),
                  BASE+"/models":self.registry.register_model,
                  BASE+"/evaluations":self.registry.evaluate_synthetic,
                  BASE+"/shadow-training":lambda data:fit(self.registry,data),

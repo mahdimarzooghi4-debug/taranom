@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 
 type Row = Record<string,unknown>;
 type Inventory = {tenant:string;datasets:Row[];model_versions:Row[];evaluations:Row[];
-  training_runs:Row[];shadow_benchmarks:Row[];training_cycles:Row[];source_provenance:Row;
+  training_runs:Row[];shadow_benchmarks:Row[];training_cycles:Row[];learning_plans:Row[];source_provenance:Row;
   stage_admission:'DENIED';production_allowed:false;training_allowed:false;real_data_eligible:false};
 type Envelope = {contract:'TRN-TECH-142';outcome:string;syntheticOnly:true;
   adminAuthenticated:false;operatorAuthorized:false;trainingAllowed:false;
@@ -23,6 +23,15 @@ function cycleRow(y:unknown,tenant:string):y is Row {
   y.synthetic_shadow_candidate_created===true&&y.candidate_approved===false&&y.winner_selected===false&&
   y.clinical_evaluation===false&&y.production_allowed===false;
 }
+const fixturePlanRef='test:qa-learning-plan';
+const fixtureModelRef='test:qa-learning-model';
+function planRow(y:unknown,tenant:string):y is Row {
+ return object(y)&&Object.keys(y).length===9&&y.tenant===tenant&&isRef(y.plan_ref)&&
+  count(y.revision)&&y.revision>0&&isDigest(y.plan_sha256)&&typeof y.enabled_for_fixture_tick==='boolean'&&
+  count(y.selected_source_count)&&y.selected_source_count>=2&&
+  y.real_data_eligible===false&&y.training_allowed===false&&y.production_allowed===false;
+}
+function sameRow(a:Row,b:Row){return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k]);}
 function provenanceRow(y:unknown,tenant:string):y is Row {
  return object(y)&&y.tenant===tenant&&y.status==='UNVERIFIED_SYNTHETIC_CLAIMS_ONLY'&&
   count(y.recorded_test_source_count)&&count(y.retired_test_source_count)&&
@@ -61,7 +70,7 @@ function validInventory(raw:unknown,tenant:string):raw is Inventory {
   x.real_data_eligible!==false||!Array.isArray(x.datasets)||
   !Array.isArray(x.model_versions)||!Array.isArray(x.evaluations)||
   !Array.isArray(x.training_runs)||!Array.isArray(x.shadow_benchmarks)||
-  !Array.isArray(x.training_cycles)||!provenanceRow(x.source_provenance,tenant))return false;
+  !Array.isArray(x.training_cycles)||!Array.isArray(x.learning_plans)||!provenanceRow(x.source_provenance,tenant))return false;
  return x.datasets.every(y=>y&&y.status==='UNVERIFIED_SYNTHETIC'&&
    typeof y.version_ref==='string'&&ref.test(y.version_ref))&&
   x.model_versions.every(y=>y&&y.status==='UNVERIFIED_OFFLINE'&&
@@ -75,6 +84,8 @@ function validInventory(raw:unknown,tenant:string):raw is Inventory {
    y.winner_selected===false&&typeof y.benchmark_ref==='string'&&
    typeof y.baseline_mse==='string'&&typeof y.shadow_mse==='string'&&
    typeof y.baseline_mae==='string'&&typeof y.shadow_mae==='string')&&
+  x.learning_plans.every(y=>planRow(y,tenant))&&
+  new Set(x.learning_plans.map(y=>y.plan_ref)).size===x.learning_plans.length&&
   new Set(x.training_cycles.map(y=>object(y)?y.cycle_ref:null)).size===x.training_cycles.length&&
   x.training_cycles.every(y=>cycleRow(y,tenant)&&
    x.datasets!.some(d=>d.version_ref===y.dataset_ref&&d.manifest_sha256===y.manifest_sha256)&&
@@ -94,6 +105,10 @@ export function OfflineAiQaApp(){
  const [rows,setRows]=useState<Inventory|null>(null);
  const [feedback,setFeedback]=useState('هنوز داده‌ای از Backend خوانده نشده است.');
  const [busy,setBusy]=useState(false);
+ const currentPlan=rows?.tenant===tenant?rows.learning_plans.find(x=>x.plan_ref===fixturePlanRef):undefined;
+ const planRevision=Number(currentPlan?.revision??0);
+ const canConfigurePlan=!!rows&&rows.tenant===tenant&&isRef(tenant)&&planRevision<Number.MAX_SAFE_INTEGER;
+ const canTickPlan=!!currentPlan&&currentPlan.enabled_for_fixture_tick===true;
  const trainingRef='test:train-'+version.slice(5);
  const cycleRef='test:cycle-'+version.slice(5);
  const cycleRequest='test:cycle-request-'+version.slice(5);
@@ -172,6 +187,52 @@ export function OfflineAiQaApp(){
   }catch{setFeedback('نتیجه چرخه تأیید نشد؛ ابتدا رجیستری را بازخوانی کنید. اجرای مجدد خودکار انجام نمی‌شود.');}
   finally{setBusy(false);}
  }
+ async function configurePlan(enabled:boolean){
+  if(busy||!canConfigurePlan)return;
+  // The panel controls one named fixture plan. Every configuration explicitly
+  // replaces the full fixture template, never a hidden or inferred policy.
+  const expected=planRevision;
+  setBusy(true);setRows(null);
+  const command={tenant,plan_ref:fixturePlanRef,request_ref:'test:qa-plan-rev-'+String(expected+1)+'-'+(enabled?'on':'off'),
+   expected_revision:expected,enabled,purpose_ref:'test:research',category_ref:'test:metadata',model_ref:fixtureModelRef,
+   source_refs:fixtureSources().map(x=>x.source_ref),training_samples:trainingSamples(),evaluation_samples:evaluationSamples()};
+  try{
+   const receipt=await call('/learning-plans',command);
+   if(!object(receipt)||!['RECORDED_TEST_PLAN','REPLAY_TEST_PLAN'].includes(String(receipt.status)))throw Error('UNVERIFIED_PLAN_RECEIPT');
+   const {status:receiptStatus,...evidence}=receipt;
+   if(!planRow(evidence,tenant)||evidence.plan_ref!==fixturePlanRef||evidence.revision!==expected+1||
+    evidence.enabled_for_fixture_tick!==enabled||evidence.selected_source_count!==3)throw Error('UNVERIFIED_PLAN_RECEIPT');
+   const data=await call('/inventory?tenant='+encodeURIComponent(tenant));
+   if(!validInventory(data,tenant))throw Error('UNVERIFIED_INVENTORY');
+   const saved=data.learning_plans.find(x=>x.plan_ref===fixturePlanRef);
+   if(!saved||!sameRow(evidence,saved))throw Error('PLAN_RECEIPT_NOT_CONFIRMED');
+   setRows(data);
+   setFeedback(receiptStatus==='REPLAY_TEST_PLAN'?'نسخه طرح قبلی بازخوانی شد.':'نسخه جدید طرح نمونه ثبت و بازخوانی شد؛ هیچ آموزشی شروع نشده است.');
+  }catch{setFeedback('نتیجه ثبت طرح تأیید نشد؛ رجیستری را بازخوانی کنید. تکرار خودکار انجام نمی‌شود.');}
+  finally{setBusy(false);}
+ }
+ async function tickPlan(){
+  if(busy||!canTickPlan||!currentPlan)return;
+  const snapshot=currentPlan;
+  setBusy(true);setRows(null);
+  try{
+   const receipt=await call('/learning-plan-ticks',{tenant,plan_ref:fixturePlanRef,expected_revision:planRevision});
+   if(!object(receipt)||!['FIXTURE_CYCLE_COMPLETED','NO_NEW_FIXTURE_WORK'].includes(String(receipt.status)))throw Error('UNVERIFIED_TICK_RECEIPT');
+   const {status:tickStatus,work_sha256:work,cycle,...plan}=receipt;
+   if(!planRow(plan,tenant)||!sameRow(plan,snapshot)||!isDigest(work)||!cycleRow(cycle,tenant)||
+    cycle.cycle_ref!=='test:plan-cycle-'+String(work)||cycle.training_ref!=='test:plan-train-'+String(work)||
+    cycle.model_version_ref!=='test:plan-model-'+String(work)||cycle.benchmark_ref!=='test:plan-bench-'+String(work))
+    throw Error('UNVERIFIED_TICK_RECEIPT');
+   const data=await call('/inventory?tenant='+encodeURIComponent(tenant));
+   if(!validInventory(data,tenant))throw Error('UNVERIFIED_INVENTORY');
+   const savedPlan=data.learning_plans.find(x=>x.plan_ref===fixturePlanRef);
+   const savedCycle=data.training_cycles.find(x=>x.cycle_ref===cycle.cycle_ref);
+   if(!savedPlan||!sameRow(plan,savedPlan)||!savedCycle||!sameRow(cycle,savedCycle))throw Error('TICK_RECEIPT_NOT_CONFIRMED');
+   setRows(data);
+   setFeedback(tickStatus==='NO_NEW_FIXTURE_WORK'?'کار آزمایشی جدیدی وجود ندارد؛ چرخه قبلی بدون آموزش مجدد بازخوانی شد.':'چرخه طرح نمونه اجرا شد و نتیجه از رجیستری بازخوانی شد.');
+  }catch{setFeedback('نتیجه اجرای طرح تأیید نشد؛ رجیستری را بازخوانی کنید. اجرای مجدد خودکار انجام نمی‌شود.');}
+  finally{setBusy(false);}
+ }
  async function submit(kind:'dataset'|'model'|'eval'|'train'|'benchmark'){
   if(!acceptable||busy||!Number.isFinite(Number(predicted)))return;
   setBusy(true);setRows(null);
@@ -234,6 +295,15 @@ export function OfflineAiQaApp(){
      <button disabled={busy||!isRef(tenant)} onClick={()=>void registerFixtures()}>ثبت منابع آزمایشی چرخه</button>
      <button disabled={busy||!cycleAcceptable||!rows||rows.tenant!==tenant||Number(rows.source_provenance.latest_event_seq)<1} onClick={()=>void runCycle()}>اجرای چرخه کامل آزمایشی</button>
     </div>
+    <h2>مدیریت طرح یادگیری آزمایشی</h2>
+    <p>این کنترل فقط برای طرح ثابت نمونه <bdi>{fixturePlanRef}</bdi> و مدل نمونه <bdi>{fixtureModelRef}</bdi> است. ثبت هر نسخه، تنظیمات ثابت نمونه را جایگزین می‌کند. فعال بودن طرح به معنی مجوز آموزش واقعی یا اجرای زمان‌بندی‌شده نیست.</p>
+    <p data-testid="ai-learning-plan-current">{!rows?'وضعیت طرح نامشخص؛ رجیستری را بازخوانی کنید.':currentPlan?
+     'نسخه طرح: '+String(currentPlan.revision)+' | '+(currentPlan.enabled_for_fixture_tick?'فعال برای اجرای آزمایشی':'متوقف'):'طرح نمونه ثبت نشده است.'}</p>
+    <div className="market-nav">
+     <button disabled={busy||!canConfigurePlan||currentPlan?.enabled_for_fixture_tick===true} onClick={()=>void configurePlan(true)}>ثبت نسخه فعال طرح نمونه</button>
+     <button disabled={busy||!canConfigurePlan||currentPlan?.enabled_for_fixture_tick!==true} onClick={()=>void configurePlan(false)}>توقف طرح نمونه</button>
+     <button disabled={busy||!canTickPlan} onClick={()=>void tickPlan()}>اجرای یک نوبت طرح نمونه</button>
+    </div>
     <p role="status">{feedback}</p>
    </section>
    {rows&&<section className="panel" data-testid="ai-qa-inventory">
@@ -248,6 +318,11 @@ export function OfflineAiQaApp(){
     <ul>{rows.training_cycles.map(x=><li key={String(x.cycle_ref)} data-testid="ai-cycle-receipt">
      چرخه: <bdi>{String(x.cycle_ref)}</bdi> — Dataset: <bdi>{String(x.dataset_ref)}</bdi> — نسخه مدل: <bdi>{String(x.model_version_ref)}</bdi> — Baseline MSE {String(x.baseline_mse)} / Shadow MSE {String(x.shadow_mse)}؛ تأیید مدل: خیر
      <details><summary>شواهد نسخه و ارزیابی</summary><p>Artifact SHA-256: <bdi>{String(x.artifact_sha256)}</bdi></p><p>Dataset manifest SHA-256: <bdi>{String(x.manifest_sha256)}</bdi></p><p>Benchmark SHA-256: <bdi>{String(x.benchmark_evidence_sha256)}</bdi></p></details>
+    </li>)}</ul>
+    <h3>طرح‌های یادگیری ثبت‌شده</h3>
+    <ul>{rows.learning_plans.map(x=><li key={String(x.plan_ref)} data-testid="ai-learning-plan-row">
+     <bdi>{String(x.plan_ref)}</bdi> — نسخه {String(x.revision)} — {x.enabled_for_fixture_tick?'فعال برای اجرای آزمایشی':'متوقف'} — {String(x.selected_source_count)} منبع انتخاب‌شده
+     <details><summary>اثر انگشت طرح</summary><bdi>{String(x.plan_sha256)}</bdi></details>
     </li>)}</ul>
     <strong>مدل عملیاتی: هیچ؛ آموزش واقعی ممنوع؛ تأیید پزشکی: انجام نشده</strong>
    </section>}

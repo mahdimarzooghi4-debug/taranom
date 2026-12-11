@@ -247,4 +247,60 @@ class HttpQaTests(unittest.TestCase):
             self.assertEqual([],v["data"][key])
         self.assertEqual(400,self.request("GET",base+"/inventory?malformed")[0])
 
+    def plan_fixture(self):
+        command=self.cycle_fixture()
+        return {"tenant":"test:team","plan_ref":"test:http-plan","request_ref":"test:plan-config",
+                "expected_revision":0,"enabled":True,"purpose_ref":"test:research",
+                "category_ref":"test:synthetic","model_ref":"test:plan-model",
+                "source_refs":command["dataset_build"]["source_refs"],
+                "training_samples":command["training"]["samples"],
+                "evaluation_samples":command["benchmark"]["samples"]}
+
+    def test_http_learning_plan_version_tick_disable_and_replay(self):
+        base="/internal/ai-test/v1"
+        command=self.plan_fixture()
+        for expected in ("RECORDED_TEST_PLAN","REPLAY_TEST_PLAN"):
+            code,headers,v=self.request("POST",base+"/learning-plans",command)
+            self.assertEqual(200,code,v)
+            self.assertEqual("no-store",headers["Cache-Control"])
+            self.assertEqual(expected,v["data"]["status"])
+            self.assertEqual(1,v["data"]["revision"])
+            self.assertFalse(v["trainingAllowed"])
+        tick={"tenant":"test:team","plan_ref":"test:http-plan","expected_revision":1}
+        for expected in ("FIXTURE_CYCLE_COMPLETED","NO_NEW_FIXTURE_WORK"):
+            code,_,v=self.request("POST",base+"/learning-plan-ticks",tick)
+            self.assertEqual(200,code,v)
+            self.assertEqual(expected,v["data"]["status"])
+            self.assertFalse(v["data"]["cycle"]["candidate_approved"])
+        code,_,v=self.request("POST",base+"/learning-plans",dict(command,
+            request_ref="test:stop-plan",expected_revision=1,enabled=False))
+        self.assertEqual(200,code,v);self.assertEqual(2,v["data"]["revision"])
+        for revision in (1,2):
+            code,_,v=self.request("POST",base+"/learning-plan-ticks",dict(tick,expected_revision=revision))
+            self.assertEqual(400,code,v)
+        code,_,v=self.request("GET",base+"/inventory?tenant=test:team")
+        self.assertEqual(200,code,v)
+        self.assertEqual(1,len(v["data"]["training_cycles"]))
+        self.assertEqual(2,v["data"]["learning_plans"][0]["revision"])
+        self.assertFalse(v["data"]["learning_plans"][0]["enabled_for_fixture_tick"])
+
+    def test_http_plan_rejects_authority_stale_scope_and_retired_source(self):
+        from tests.ai.test_source_provenance import retiring
+        base="/internal/ai-test/v1"
+        command=self.plan_fixture()
+        tick={"tenant":"test:team","plan_ref":"test:http-plan","expected_revision":1}
+        for endpoint,payload in (("/learning-plans",command),("/learning-plan-ticks",tick)):
+            self.assertEqual(403,self.request("POST",base+endpoint,payload,headers={"Authorization":"Bearer forged"})[0])
+            self.assertEqual(403,self.request("POST",base+endpoint,payload,headers={"Origin":"https://evil.example"})[0])
+            self.assertEqual(400,self.request("POST",base+endpoint,dict(payload,production_allowed=True))[0])
+            self.assertEqual(404,self.request("POST",base+endpoint+"?tenant=test:other",payload)[0])
+        self.assertEqual(200,self.request("POST",base+"/learning-plans",command)[0])
+        self.assertEqual(400,self.request("POST",base+"/learning-plan-ticks",dict(tick,tenant="test:other"))[0])
+        self.assertEqual(200,self.request("POST",base+"/source-retire",retiring("test:s3",request="test:plan-retire"))[0])
+        self.assertEqual(400,self.request("POST",base+"/learning-plan-ticks",tick)[0])
+        code,_,v=self.request("GET",base+"/inventory?tenant=test:team")
+        self.assertEqual(200,code,v)
+        self.assertEqual([],v["data"]["training_cycles"])
+        self.assertEqual([],v["data"]["model_versions"])
+
 if __name__=="__main__":unittest.main()
