@@ -3,10 +3,16 @@ import {useEffect,useState} from 'react';
 type SessionBridge=Window['taranomSession'];
 export function MemberSessionRecovery(){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [,setHostReady]=useState(false);
  useEffect(()=>{
   const show=()=>{setOpen(true);setError('')};
+  const hostReady=()=>setHostReady(true);
   window.addEventListener('taranom:session-required',show);
-  return()=>window.removeEventListener('taranom:session-required',show);
+  window.addEventListener('taranom:session-host-ready',hostReady);
+  return()=>{
+   window.removeEventListener('taranom:session-required',show);
+   window.removeEventListener('taranom:session-host-ready',hostReady);
+  };
  },[]);
  async function signIn(){
   const bridge:SessionBridge=window.taranomSession;
