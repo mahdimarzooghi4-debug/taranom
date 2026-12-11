@@ -22,7 +22,12 @@ export async function api<T>(path:string,init:RequestInit={}):Promise<T>{
   throw new AppointmentApiError(401,'نشست ورود در دسترس نیست؛ ورود امن را دوباره آغاز کنید.');
  }
  init.signal?.throwIfAborted();
- if(typeof token!=='string'||!token.trim()){
+ if(typeof token!=='string'){
+  notifySessionRequired();
+  throw new AppointmentApiError(401,'برای ادامه، ابتدا باید نشست ورود معتبر برقرار شود.');
+ }
+ token=token.trim();
+ if(!token){
   notifySessionRequired();
   throw new AppointmentApiError(401,'برای ادامه، ابتدا باید نشست ورود معتبر برقرار شود.');
  }

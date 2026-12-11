@@ -21,7 +21,7 @@ export function MemberSessionRecovery(){
  }
  if(!open)return null;
  return <div className="session-recovery-backdrop" role="presentation">
-  <section className="session-recovery-card" role="alertdialog" aria-modal="true" aria-labelledby="session-recovery-title" aria-describedby="session-recovery-description" dir="rtl">
+  <section className="session-recovery-card" role="status" aria-live="polite" aria-labelledby="session-recovery-title" aria-describedby="session-recovery-description" dir="rtl">
    <h2 id="session-recovery-title">نشست ورود نیاز به بررسی دارد</h2>
    <p id="session-recovery-description">برای ادامه، نشست معتبر ترنم را برقرار کنید. این صفحه رمز یا کد ورود دریافت نمی‌کند.</p>
    {!window.taranomSession?.beginSignIn&&<p className="session-recovery-note">اتصال ورود امن از میزبان صفحه هنوز در دسترس نیست.</p>}

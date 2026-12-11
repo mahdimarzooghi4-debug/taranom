@@ -1,7 +1,8 @@
 :root { font-family: Vazirmatn, Tahoma, system-ui, sans-serif; color:#163647; background:#f4f6f5; font-synthesis:none; text-rendering:optimizeLegibility; }
 * { box-sizing:border-box; }
-.session-recovery-backdrop{position:fixed;inset:0;z-index:200;background:#102d38a8;display:grid;place-items:center;padding:20px}
-.session-recovery-card{width:min(100%,480px);background:#fff;border:1px solid #d8e5e3;border-radius:18px;padding:27px;color:#163647;box-shadow:0 20px 70px #081e2b55;direction:rtl}
+.session-recovery-backdrop{position:fixed;inset:84px 14px auto auto;z-index:200;pointer-events:none}
+.session-recovery-card{pointer-events:auto;width:min(100%,440px);background:#fff;border:1px solid #d8e5e3;border-radius:14px;padding:18px 20px;color:#163647;box-shadow:0 8px 32px #081e2b2e;direction:rtl}
+@media (max-width:750px){.session-recovery-backdrop{inset:70px 10px auto 10px}.session-recovery-card{width:100%;padding:15px}}
 .session-recovery-card h2{font-size:19px;margin:0 0 10px}
 .session-recovery-card p{font-size:13px;line-height:2;color:#536d75;margin:0 0 13px}
 .session-recovery-error{color:#963e34!important;background:#fff3f1;border-radius:9px;padding:9px 12px}
