@@ -309,7 +309,7 @@ test('AI309-01 candidate review packet and both human-claim stages persist witho
  expect(review.events.map((event:{stage:string})=>event.stage)).toEqual(['JOINT_COMMITTEE','FINAL_HUMAN']);
  expect(review.final_human_approval).toBe(false);
  expect(payload.data.candidate_review_packets[0].candidate_approved).toBe(false);
- expect(payload.data.productionAllowed).toBe(false);
+ expect(payload.productionAllowed).toBe(false);
  await page.reload();
  await page.getByRole('textbox',{name:'محدوده تست'}).fill(tenant);
  await page.getByRole('button',{name:'بازخوانی رجیستری'}).click();
