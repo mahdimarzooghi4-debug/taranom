@@ -32,7 +32,7 @@ Register exactly `{PublicOrigin}/signin-oidc` with the identity provider. Serve 
 
 ## Browser integration
 
-The member bundle loads `/taranom-session-bridge.js`. It advertises cookie-session mode but exposes no token. The API client preserves bearer mode; without a bridge or bearer token it fails closed without issuing an API request.
+The member API module probes `/auth/csrf` and advertises cookie-session mode only after receiving a valid response. It exposes no token. The API client preserves bearer mode; without a bridge or bearer token it fails closed without issuing an API request.
 
 ## Status
 
