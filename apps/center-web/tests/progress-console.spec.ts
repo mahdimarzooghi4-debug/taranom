@@ -31,10 +31,13 @@ test('PROGRESS-02: search and evidence classes really filter without approval', 
   await expect(page.locator('[data-capability]:visible')).toHaveCount(1);
   await expect(page.getByRole('status')).toContainText('1 Epic');
   await search.fill('');
-  await page.getByLabel('نوع ارجاع فنی').selectOption('NO_EVIDENCE');
-  await expect(page.locator('[data-capability]:visible')).toHaveCount(13);
-  await expect(page.getByRole('status')).toContainText('13 قابلیت پیشنهادی');
+  await page.getByLabel('نوع ارجاع فنی').selectOption('EPHEMERAL_CI_INTEGRATION_ONLY');
+  await expect(page.locator('[data-capability]:visible')).toHaveCount(1);
+  await expect(page.locator('[data-capability]:visible')).toContainText('آزمون یکپارچهٔ موقت CI');
   await expect(page.getByRole('note').first()).toContainText('قابل‌محاسبه نیست');
+  await page.getByLabel('نوع ارجاع فنی').selectOption('NO_EVIDENCE');
+  await expect(page.locator('[data-capability]:visible')).toHaveCount(12);
+  await expect(page.getByRole('status')).toContainText('12 قابلیت پیشنهادی');
 });
 
 test('PROGRESS-03: offline navigation has no network and retains all market obligations', async ({ page }) => {

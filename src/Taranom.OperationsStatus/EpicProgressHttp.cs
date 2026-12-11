@@ -16,7 +16,7 @@ internal sealed record ProgressInventory(string SourceFingerprint,
 internal static class EpicProgressHttp
 {
     private static readonly string[] Classes =
-        ["SYNTHETIC_INTERNAL","DISCONNECTED_UI_ONLY","OFFLINE_POLICY_ONLY","NO_EVIDENCE"];
+        ["SYNTHETIC_INTERNAL","DISCONNECTED_UI_ONLY","OFFLINE_POLICY_ONLY","EPHEMERAL_CI_INTEGRATION_ONLY","NO_EVIDENCE"];
     private static readonly string[] OtherDimensions =
         ["MARKET-PUBLIC","MARKET-SUPPORT","MARKET-CORPORATE","NATIONAL-COVERAGE"];
 
@@ -56,7 +56,7 @@ internal static class EpicProgressSource
     private static readonly string[] OtherDimensions =
         ["MARKET-PUBLIC","MARKET-SUPPORT","MARKET-CORPORATE","NATIONAL-COVERAGE"];
     private static readonly string[] Classes =
-        ["SYNTHETIC_INTERNAL","DISCONNECTED_UI_ONLY","OFFLINE_POLICY_ONLY","NO_EVIDENCE"];
+        ["SYNTHETIC_INTERNAL","DISCONNECTED_UI_ONLY","OFFLINE_POLICY_ONLY","EPHEMERAL_CI_INTEGRATION_ONLY","NO_EVIDENCE"];
 
     internal static ProgressInventory? Read(string? path,Dimension[]? dimensions)
     {
@@ -140,7 +140,9 @@ internal static class EpicProgressSource
                        !EvidenceRef(root,test,["tests/","apps/member-web/tests/","apps/center-web/tests/"])||
                        (kind=="SYNTHETIC_INTERNAL"&&!code.StartsWith("src/",StringComparison.Ordinal))||
                        (kind=="DISCONNECTED_UI_ONLY"&&!code.StartsWith("apps/",StringComparison.Ordinal))||
-                       (kind=="OFFLINE_POLICY_ONLY"&&!code.StartsWith("tools/",StringComparison.Ordinal)))
+                       (kind=="OFFLINE_POLICY_ONLY"&&!code.StartsWith("tools/",StringComparison.Ordinal))||
+                       (kind=="EPHEMERAL_CI_INTEGRATION_ONLY"&&
+                        (!code.StartsWith("tools/",StringComparison.Ordinal)||!test.StartsWith("tests/",StringComparison.Ordinal))))
                         return null;
                     linked++;
                 }

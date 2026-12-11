@@ -109,6 +109,16 @@ class EpicMeasurementTests(unittest.TestCase):
         cap["implementation_ref"] = self.registry["capabilities"][0]["implementation_ref"]
         self.denied("CANNOT_COUNT_UNVERIFIED_CODE_EVIDENCE")
 
+    def test_ephemeral_recovery_evidence_is_ci_only_and_never_accepted(self):
+        cap = next(c for c in self.registry["capabilities"] if c["capability_id"] == "TRN-CAP-12-03")
+        self.save()
+        report = inspect(self.root)
+        self.assertEqual(report["status"], "DRAFT_EVIDENCE_CATALOG_ONLY", report)
+        self.assertFalse(report["national_release_allowed"])
+        self.assertFalse(report["production_ready"])
+        cap["implementation_ref"] = "src/Taranom.MemberGovernance/SyntheticAiReleaseEvidenceTrail.cs"
+        self.denied("EVIDENCE_CLASS_REFERENCE_MISMATCH")
+
     def test_evidence_class_cannot_be_promoted_to_real_system(self):
         self.registry["capabilities"][0]["evidence_class"] = "PRODUCTION_READY"
         self.denied("CAPABILITY_EVIDENCE_CLASS_UNSUPPORTED")

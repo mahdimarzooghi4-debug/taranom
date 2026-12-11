@@ -1,5 +1,16 @@
 :root { font-family: Vazirmatn, Tahoma, system-ui, sans-serif; color:#163647; background:#f4f6f5; font-synthesis:none; text-rendering:optimizeLegibility; }
 * { box-sizing:border-box; }
+.session-recovery-backdrop{position:fixed;inset:84px 14px auto auto;z-index:200;pointer-events:none}
+.session-recovery-card{pointer-events:auto;width:min(100%,440px);background:#fff;border:1px solid #d8e5e3;border-radius:14px;padding:18px 20px;color:#163647;box-shadow:0 8px 32px #081e2b2e;direction:rtl}
+@media (max-width:750px){.session-recovery-backdrop{inset:70px 10px auto 10px}.session-recovery-card{width:100%;padding:15px}}
+.session-recovery-card h2{font-size:19px;margin:0 0 10px}
+.session-recovery-card p{font-size:13px;line-height:2;color:#536d75;margin:0 0 13px}
+.session-recovery-error{color:#963e34!important;background:#fff3f1;border-radius:9px;padding:9px 12px}
+.session-recovery-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.session-recovery-actions button{border:0;border-radius:9px;background:#216b68;color:#fff;padding:10px 15px;font-weight:700}
+.session-recovery-actions button.secondary{background:#edf3f2;color:#315b61}
+.session-recovery-actions button:disabled{opacity:.6;cursor:wait}
+.session-recovery-note{font-size:11px!important;color:#788b8e!important}
 body { margin:0; min-width:320px; }
 button,a { font:inherit; }
 a { color:inherit; }
