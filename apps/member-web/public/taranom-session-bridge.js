@@ -11,11 +11,22 @@
     return body.requestToken;
   };
   const existing = window.taranomSession || {};
-  window.taranomSession = Object.freeze({
-    ...existing, useCookieSession: true, getCsrfToken: csrf,
-    beginSignIn: () => {
-      const returnUrl = window.location.pathname + window.location.search + window.location.hash;
-      window.location.assign('/auth/login?returnUrl=' + encodeURIComponent(returnUrl));
+  const beginSignIn = () => {
+    const returnUrl = window.location.pathname + window.location.search + window.location.hash;
+    window.location.assign('/auth/login?returnUrl=' + encodeURIComponent(returnUrl));
+  };
+  // Do not advertise cookie mode unless the same-origin API confirms that
+  // its antiforgery endpoint is enabled. Missing hosting stays fail-closed.
+  void csrf().then(() => {
+    window.taranomSession = Object.freeze({
+      ...existing, useCookieSession: true, getCsrfToken: csrf, beginSignIn
+    });
+    window.dispatchEvent(new Event('taranom:session-host-ready'));
+  }).catch(() => {
+    if (existing.getAccessToken) {
+      window.taranomSession = existing;
+      return;
     }
+    window.taranomSession = undefined;
   });
 })();
