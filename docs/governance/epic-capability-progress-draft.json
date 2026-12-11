@@ -487,8 +487,8 @@
         "TRN-BIZ-040"
       ],
       "implementation_ref": "tools/recovery/rehearse_ephemeral_postgres.py",
-      "test_ref": ".github/workflows/taranom-full-regression-reusable.yml",
-      "evidence_class": "SYNTHETIC_INTERNAL",
+      "test_ref": "tests/policy_checks/test_ephemeral_pg_recovery.py",
+      "evidence_class": "EPHEMERAL_CI_INTEGRATION_ONLY",
       "formal_acceptance_observed": false
     },
     {
