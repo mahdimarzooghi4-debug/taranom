@@ -335,7 +335,7 @@ class HttpQaTests(unittest.TestCase):
         self.assertEqual(200,code,inventory)
         saved=inventory["data"]["candidate_review_packets"]
         self.assertEqual(1,len(saved))
-        self.assertEqual(first_data,{k:v for k,v in saved[0].items() if k not in ("status","packet_sha256")})
+        self.assertEqual(first_data,{k:v for k,v in saved[0].items() if k!="status"})
         self.assertEqual("SYNTHETIC_REVIEW_PACKET_ONLY",saved[0]["status"])
 
     def test_http_candidate_review_packet_denies_fake_authority_and_packet_ref_reuse(self):
