@@ -149,6 +149,7 @@ class Handler(BaseHTTPRequestHandler):
         from .cycle import run_cycle
         from .learning_plan import configure,tick
         from .candidate_review import prepare as prepare_candidate_review
+        from .candidate_review import record_review_evidence
         actions={BASE+"/source-claims":lambda body:register(self.registry,body),
                  BASE+"/source-retire":lambda body:retire(self.registry,body),
                  BASE+"/datasets":self.registry.freeze_dataset,
@@ -156,6 +157,7 @@ class Handler(BaseHTTPRequestHandler):
                  BASE+"/learning-plans":lambda body:configure(self.registry,body),
                  BASE+"/learning-plan-ticks":lambda body:tick(self.registry,body),
                  BASE+"/candidate-review-packets":lambda body:prepare_candidate_review(self.registry,body),
+                 BASE+"/candidate-review-evidence":lambda body:record_review_evidence(self.registry,body),
                  BASE+"/models":self.registry.register_model,
                  BASE+"/evaluations":self.registry.evaluate_synthetic,
                  BASE+"/shadow-training":lambda data:fit(self.registry,data),

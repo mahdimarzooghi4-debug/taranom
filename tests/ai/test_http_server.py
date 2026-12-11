@@ -356,4 +356,72 @@ class HttpQaTests(unittest.TestCase):
         self.assertFalse(inventory["data"]["candidate_review_packets"][0]["candidate_approved"])
         self.assertFalse(inventory["data"]["candidate_review_packets"][0]["production_allowed"])
 
+
+    def test_http_candidate_review_claims_are_ordered_unverified_and_replayable(self):
+        base="/internal/ai-test/v1"
+        self.assertEqual(200,self.request("POST",base+"/training-cycles",self.cycle_fixture())[0])
+        packet={"tenant":"test:team","packet_ref":"test:http-review-packet",
+                "request_ref":"test:http-review-request","cycle_ref":"test:http-cycle"}
+        self.assertEqual(200,self.request("POST",base+"/candidate-review-packets",packet)[0])
+        joint={"tenant":"test:team","packet_ref":packet["packet_ref"],
+               "request_ref":"test:http-joint-claim","expected_revision":0,
+               "stage":"JOINT_COMMITTEE","payload":{
+                   "medical_actor_ref":"test:claimed-doctor",
+                   "technical_actor_ref":"test:claimed-engineer",
+                   "evidence_packet_ref":"test:unverified-joint"}}
+        for expected in ("UNVERIFIED_CLAIM_RECORDED","REPLAY_UNVERIFIED_REVIEW_CLAIM"):
+            code,_,value=self.request("POST",base+"/candidate-review-evidence",joint)
+            self.assertEqual(200,code,value)
+            self.assertEqual(expected,value["data"]["status"])
+            evidence=value["data"]["review_evidence"]
+            self.assertEqual(1,evidence["stage_count"])
+            self.assertEqual("UNVERIFIED_JOINT_PACKET_RECORDED",evidence["state"])
+            self.assertFalse(evidence["joint_committee_verified"])
+            self.assertFalse(evidence["candidate_approved"])
+            self.assertFalse(evidence["production_allowed"])
+        final={"tenant":"test:team","packet_ref":packet["packet_ref"],
+               "request_ref":"test:http-final-claim","expected_revision":1,
+               "stage":"FINAL_HUMAN","payload":{
+                   "final_authority_actor_ref":"test:claimed-authority",
+                   "evidence_packet_ref":"test:unverified-final"}}
+        code,_,value=self.request("POST",base+"/candidate-review-evidence",final)
+        self.assertEqual(200,code,value)
+        evidence=value["data"]["review_evidence"]
+        self.assertEqual(2,evidence["stage_count"])
+        self.assertEqual("UNVERIFIED_FINAL_HUMAN_PACKET_RECORDED",evidence["state"])
+        self.assertFalse(evidence["final_human_approval"])
+        self.assertFalse(evidence["production_allowed"])
+        _,_,inventory=self.request("GET",base+"/inventory?tenant=test:team")
+        saved=inventory["data"]["candidate_review_packets"][0]["review_evidence"]
+        self.assertEqual(evidence,saved)
+
+    def test_http_candidate_review_claims_reject_shortcuts_and_forged_decisions(self):
+        base="/internal/ai-test/v1"
+        self.assertEqual(200,self.request("POST",base+"/training-cycles",self.cycle_fixture())[0])
+        packet={"tenant":"test:team","packet_ref":"test:http-review-packet",
+                "request_ref":"test:http-review-request","cycle_ref":"test:http-cycle"}
+        self.assertEqual(200,self.request("POST",base+"/candidate-review-packets",packet)[0])
+        final={"tenant":"test:team","packet_ref":packet["packet_ref"],
+               "request_ref":"test:http-final-early","expected_revision":0,
+               "stage":"FINAL_HUMAN","payload":{
+                   "final_authority_actor_ref":"test:claimed-authority",
+                   "evidence_packet_ref":"test:unverified-final"}}
+        self.assertEqual(400,self.request("POST",base+"/candidate-review-evidence",final)[0])
+        joint={"tenant":"test:team","packet_ref":packet["packet_ref"],
+               "request_ref":"test:http-joint-bad","expected_revision":0,
+               "stage":"JOINT_COMMITTEE","payload":{
+                   "medical_actor_ref":"test:claimed-doctor",
+                   "technical_actor_ref":"test:claimed-doctor",
+                   "evidence_packet_ref":"test:unverified-joint"}}
+        self.assertEqual(400,self.request("POST",base+"/candidate-review-evidence",joint)[0])
+        self.assertEqual(400,self.request("POST",base+"/candidate-review-evidence",
+                                          dict(joint,production_allowed=True))[0])
+        self.assertEqual(403,self.request("POST",base+"/candidate-review-evidence",joint,
+                                          headers={"Authorization":"Bearer forged"})[0])
+        _,_,inventory=self.request("GET",base+"/inventory?tenant=test:team")
+        evidence=inventory["data"]["candidate_review_packets"][0]["review_evidence"]
+        self.assertEqual(0,evidence["stage_count"])
+        self.assertFalse(evidence["candidate_approved"])
+        self.assertFalse(evidence["production_allowed"])
+
 if __name__=="__main__":unittest.main()

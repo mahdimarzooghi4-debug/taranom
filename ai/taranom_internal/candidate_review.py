@@ -18,6 +18,15 @@ CREATE TRIGGER IF NOT EXISTS candidate_review_packets_no_update
  BEFORE UPDATE ON synthetic_candidate_review_packets BEGIN SELECT RAISE(ABORT,'IMMUTABLE'); END;
 CREATE TRIGGER IF NOT EXISTS candidate_review_packets_no_delete
  BEFORE DELETE ON synthetic_candidate_review_packets BEGIN SELECT RAISE(ABORT,'IMMUTABLE'); END;
+CREATE TABLE IF NOT EXISTS synthetic_candidate_review_events(
+ tenant TEXT NOT NULL, packet_ref TEXT NOT NULL, seq INTEGER NOT NULL CHECK(seq>=1),
+ request_ref TEXT NOT NULL, stage TEXT NOT NULL CHECK(stage IN ('JOINT_COMMITTEE','FINAL_HUMAN')),
+ payload_json TEXT NOT NULL, previous_sha TEXT NOT NULL, event_sha TEXT NOT NULL,
+ PRIMARY KEY(tenant,packet_ref,seq), UNIQUE(tenant,request_ref));
+CREATE TRIGGER IF NOT EXISTS candidate_review_events_no_update
+ BEFORE UPDATE ON synthetic_candidate_review_events BEGIN SELECT RAISE(ABORT,'IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS candidate_review_events_no_delete
+ BEFORE DELETE ON synthetic_candidate_review_events BEGIN SELECT RAISE(ABORT,'IMMUTABLE'); END;
 """
 
 REQUIRED_EVIDENCE = (
@@ -104,7 +113,7 @@ def prepare(registry, raw):
         if old:
             if old != (packet_ref, cycle_ref, digest):
                 raise RegistryRejected("CONFLICTING_CANDIDATE_PACKET_REPLAY")
-            return {**packet, "packet_sha256": digest,
+            return {**read_packet(con, tenant, packet_ref),
                     "status": "REPLAY_SYNTHETIC_REVIEW_PACKET"}
         if con.execute(
             """SELECT 1 FROM synthetic_candidate_review_packets
@@ -118,7 +127,7 @@ def prepare(registry, raw):
             (tenant, packet_ref, cycle_ref, request_ref, encoded, digest,
              "SYNTHETIC_REVIEW_PACKET_ONLY"),
         )
-        return {**packet, "packet_sha256": digest,
+        return {**read_packet(con, tenant, packet_ref),
                 "status": "SYNTHETIC_REVIEW_PACKET_PREPARED"}
 
 def read_packet(con, tenant, packet_ref):
@@ -143,7 +152,131 @@ def read_packet(con, tenant, packet_ref):
     except (ValueError, TypeError, RecursionError, KeyError) as exc:
         raise RegistryRejected("CANDIDATE_REVIEW_PACKET_INTEGRITY_CHANGED") from exc
     return {**packet, "packet_sha256": digest,
-            "status": "SYNTHETIC_REVIEW_PACKET_ONLY"}
+            "status": "SYNTHETIC_REVIEW_PACKET_ONLY",
+            "review_evidence": review_evidence_in_transaction(con, tenant, packet_ref)}
+
+NO_PREVIOUS_REVIEW_EVENT = "0" * 64
+
+def _review_event(tenant, packet_ref, seq, request_ref, stage, payload, previous_sha):
+    return {"contract": "TRN-TECH-310", "tenant": tenant,
+            "packet_ref": packet_ref, "seq": seq, "request_ref": request_ref,
+            "stage": stage, "payload": payload, "previous_sha256": previous_sha}
+
+def _validate_review_payload(stage, raw, prior):
+    if stage == "JOINT_COMMITTEE":
+        payload = _mapping(raw, ("medical_actor_ref", "technical_actor_ref",
+                                 "evidence_packet_ref"))
+        medical = _ref(payload["medical_actor_ref"])
+        technical = _ref(payload["technical_actor_ref"])
+        evidence = _ref(payload["evidence_packet_ref"])
+        if medical == technical:
+            raise RegistryRejected("CLAIMED_REVIEW_ACTOR_CONFLICT")
+        if prior:
+            raise RegistryRejected("DUPLICATE_REVIEW_STAGE")
+        return {"medical_actor_ref": medical, "technical_actor_ref": technical,
+                "evidence_packet_ref": evidence}
+    if stage == "FINAL_HUMAN":
+        payload = _mapping(raw, ("final_authority_actor_ref", "evidence_packet_ref"))
+        actor = _ref(payload["final_authority_actor_ref"])
+        evidence = _ref(payload["evidence_packet_ref"])
+        if not prior:
+            raise RegistryRejected("JOINT_COMMITTEE_PACKET_REQUIRED")
+        if len(prior) != 1 or prior[0]["stage"] != "JOINT_COMMITTEE":
+            raise RegistryRejected("DUPLICATE_REVIEW_STAGE")
+        committee = prior[0]["payload"]
+        if actor in (committee["medical_actor_ref"], committee["technical_actor_ref"]):
+            raise RegistryRejected("CLAIMED_REVIEW_ACTOR_CONFLICT")
+        return {"final_authority_actor_ref": actor, "evidence_packet_ref": evidence}
+    raise RegistryRejected("UNKNOWN_REVIEW_STAGE")
+
+def _review_history(con, tenant, packet_ref):
+    rows = con.execute(
+        """SELECT seq, request_ref, stage, payload_json, previous_sha, event_sha
+           FROM synthetic_candidate_review_events
+           WHERE tenant=? AND packet_ref=? ORDER BY seq""",
+        (tenant, packet_ref),
+    ).fetchall()
+    history = []
+    previous = NO_PREVIOUS_REVIEW_EVENT
+    for expected_seq, row in enumerate(rows, 1):
+        seq, request_ref, stage, raw, previous_sha, event_sha = row
+        try:
+            _ref(request_ref)
+            payload = json.loads(raw)
+            normalized = _validate_review_payload(stage, payload, history)
+            event = _review_event(tenant, packet_ref, seq, request_ref, stage,
+                                  normalized, previous_sha)
+            if (seq != expected_seq or previous_sha != previous
+                    or raw != _canonical(normalized)
+                    or event_sha != _hash(event)):
+                raise RegistryRejected("CANDIDATE_REVIEW_HISTORY_CHANGED")
+        except RegistryRejected:
+            raise
+        except (ValueError, TypeError, RecursionError, KeyError) as exc:
+            raise RegistryRejected("CANDIDATE_REVIEW_HISTORY_CHANGED") from exc
+        history.append({"seq": seq, "request_ref": request_ref,
+                        "stage": stage, "payload": normalized,
+                        "event_sha256": event_sha})
+        previous = event_sha
+    return history
+
+def review_evidence_in_transaction(con, tenant, packet_ref):
+    tenant = _ref(tenant)
+    packet_ref = _ref(packet_ref)
+    history = _review_history(con, tenant, packet_ref)
+    state = ("NO_UNVERIFIED_REVIEW_EVIDENCE" if not history else
+             "UNVERIFIED_JOINT_PACKET_RECORDED" if len(history) == 1 else
+             "UNVERIFIED_FINAL_HUMAN_PACKET_RECORDED")
+    return {"tenant": tenant, "packet_ref": packet_ref,
+            "stage_count": len(history), "state": state, "events": history,
+            "joint_committee_verified": False, "final_human_approval": False,
+            "candidate_approved": False, "production_allowed": False}
+
+def record_review_evidence(registry, raw):
+    request = _mapping(raw, ("tenant", "packet_ref", "request_ref",
+                             "expected_revision", "stage", "payload"))
+    tenant = _ref(request["tenant"])
+    packet_ref = _ref(request["packet_ref"])
+    request_ref = _ref(request["request_ref"])
+    revision = request["expected_revision"]
+    if type(revision) is not int or not 0 <= revision < 2**63 - 1:
+        raise RegistryRejected("CANDIDATE_REVIEW_REVISION_REQUIRED")
+    stage = request["stage"]
+    if type(stage) is not str or stage not in ("JOINT_COMMITTEE", "FINAL_HUMAN"):
+        raise RegistryRejected("UNKNOWN_REVIEW_STAGE")
+    with registry.transaction() as con:
+        packet = read_packet(con, tenant, packet_ref)
+        history = _review_history(con, tenant, packet_ref)
+        prior = con.execute(
+            """SELECT packet_ref, stage, payload_json, seq
+               FROM synthetic_candidate_review_events
+               WHERE tenant=? AND request_ref=?""",
+            (tenant, request_ref),
+        ).fetchone()
+        payload_json = _canonical(request["payload"])
+        if prior:
+            if prior != (packet_ref, stage, payload_json,
+                         next((e["seq"] for e in history if e["request_ref"] == request_ref), -1)):
+                raise RegistryRejected("CONFLICTING_REVIEW_EVIDENCE_REPLAY")
+            return {"status": "REPLAY_UNVERIFIED_REVIEW_CLAIM",
+                    "packet_sha256": packet["packet_sha256"],
+                    "review_evidence": review_evidence_in_transaction(con, tenant, packet_ref)}
+        if revision != len(history):
+            raise RegistryRejected("CANDIDATE_REVIEW_REVISION_CHANGED")
+        normalized = _validate_review_payload(stage, request["payload"], history)
+        seq = len(history) + 1
+        previous = history[-1]["event_sha256"] if history else NO_PREVIOUS_REVIEW_EVENT
+        event_sha = _hash(_review_event(tenant, packet_ref, seq, request_ref,
+                                        stage, normalized, previous))
+        con.execute(
+            """INSERT INTO synthetic_candidate_review_events
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (tenant, packet_ref, seq, request_ref, stage, _canonical(normalized),
+             previous, event_sha),
+        )
+        return {"status": "UNVERIFIED_CLAIM_RECORDED",
+                "packet_sha256": packet["packet_sha256"],
+                "review_evidence": review_evidence_in_transaction(con, tenant, packet_ref)}
 
 def inventory_in_transaction(con, tenant):
     tenant = _ref(tenant)

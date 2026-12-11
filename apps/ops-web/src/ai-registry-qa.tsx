@@ -33,6 +33,16 @@ function planRow(y:unknown,tenant:string):y is Row {
   y.real_data_eligible===false&&y.training_allowed===false&&y.production_allowed===false;
 }
 function sameRow(a:Row,b:Row){return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k]);}
+function reviewEvidenceRow(y:unknown,tenant:string,packetRef:string):y is Row {
+ if(!object(y)||y.tenant!==tenant||y.packet_ref!==packetRef||!count(y.stage_count)||
+  y.stage_count>2||!Array.isArray(y.events)||y.events.length!==y.stage_count||
+  !['NO_UNVERIFIED_REVIEW_EVIDENCE','UNVERIFIED_JOINT_PACKET_RECORDED',
+   'UNVERIFIED_FINAL_HUMAN_PACKET_RECORDED'].includes(String(y.state))||
+  y.joint_committee_verified!==false||y.final_human_approval!==false||
+  y.candidate_approved!==false||y.production_allowed!==false)return false;
+ return y.events.every((x:unknown,i:number)=>object(x)&&x.seq===i+1&&isRef(x.request_ref)&&
+  (i===0?x.stage==='JOINT_COMMITTEE':x.stage==='FINAL_HUMAN')&&isDigest(x.event_sha256)&&object(x.payload));
+}
 function candidatePacketRow(y:unknown,tenant:string):y is Row {
  if(!object(y))return false;
  const candidate=y.candidate,lineage=y.lineage,source=y.source_summary,required=y.required_human_evidence;
@@ -49,6 +59,7 @@ function candidatePacketRow(y:unknown,tenant:string):y is Row {
    ['NOT_VERIFIED','NOT_RECORDED','NOT_PERFORMED'].includes(String(x.status)))&&
   y.human_review_state==='NOT_RECORDED'&&y.clinical_evaluation===false&&
   y.candidate_approved===false&&y.production_allowed===false&&isDigest(y.packet_sha256)&&
+  reviewEvidenceRow(y.review_evidence,tenant,String(y.packet_ref))&&
   ['SYNTHETIC_REVIEW_PACKET_PREPARED','REPLAY_SYNTHETIC_REVIEW_PACKET','SYNTHETIC_REVIEW_PACKET_ONLY'].includes(String(y.status));
 }
 
@@ -284,6 +295,35 @@ export function OfflineAiQaApp(){
   }catch{setFeedback('بسته شواهد تأیید نشد؛ رجیستری را بازخوانی کنید. تکرار خودکار انجام نمی‌شود.');}
   finally{setBusy(false);}
  }
+ async function recordReviewClaim(packet:Row,stage:'JOINT_COMMITTEE'|'FINAL_HUMAN'){
+  if(busy||!candidatePacketRow(packet,tenant))return;
+  const suffix=String(packet.packet_ref).slice(5);
+  const review=packet.review_evidence as Row;
+  const expected=Number(review.stage_count);
+  const body=stage==='JOINT_COMMITTEE'
+   ?{tenant,packet_ref:packet.packet_ref,request_ref:'test:review-joint-'+suffix,expected_revision:expected,
+     stage,payload:{medical_actor_ref:'test:claimed-doctor',technical_actor_ref:'test:claimed-engineer',
+       evidence_packet_ref:'test:unverified-joint-'+suffix}}
+   :{tenant,packet_ref:packet.packet_ref,request_ref:'test:review-final-'+suffix,expected_revision:expected,
+     stage,payload:{final_authority_actor_ref:'test:claimed-authority',
+       evidence_packet_ref:'test:unverified-final-'+suffix}};
+  setBusy(true);setRows(null);
+  try{
+   const receipt=await call('/candidate-review-evidence',body);
+   if(!object(receipt)||!reviewEvidenceRow(receipt.review_evidence,tenant,String(packet.packet_ref))||
+    receipt.review_evidence.stage_count!==expected+1||receipt.review_evidence.final_human_approval!==false||
+    receipt.review_evidence.candidate_approved!==false||receipt.review_evidence.production_allowed!==false)
+    throw Error('UNVERIFIED_REVIEW_CLAIM');
+   const data=await call('/inventory?tenant='+encodeURIComponent(tenant));
+   if(!validInventory(data,tenant))throw Error('UNVERIFIED_INVENTORY');
+   const saved=data.candidate_review_packets.find(x=>x.packet_ref===packet.packet_ref);
+   if(!saved||JSON.stringify(saved.review_evidence)!==JSON.stringify(receipt.review_evidence))
+    throw Error('REVIEW_CLAIM_NOT_CONFIRMED');
+   setRows(data);
+   setFeedback('ادعای شواهد آزمایشی ذخیره و بازخوانی شد؛ هویت و تأیید انسانی همچنان راستی‌آزمایی‌نشده است.');
+  }catch{setFeedback('ثبت ادعای بازبینی تأیید نشد؛ رجیستری را بازخوانی کنید. تکرار خودکار انجام نمی‌شود.');}
+  finally{setBusy(false);}
+ }
  async function submit(kind:'dataset'|'model'|'eval'|'train'|'benchmark'){
   if(!acceptable||busy||!Number.isFinite(Number(predicted)))return;
   setBusy(true);setRows(null);
@@ -384,7 +424,11 @@ export function OfflineAiQaApp(){
       <details><summary>موارد لازم برای بازبینی و اثر انگشت</summary>
        <p>اثر انگشت بسته: <bdi>{String(x.packet_sha256)}</bdi></p>
        {required.map(item=><p key={String(item.requirement)}>{String(item.requirement)}: {String(item.status)}</p>)}
+       <p>تاریخچه ادعاها: {String(x.review_evidence.state)}؛ تعداد مراحل: {String(x.review_evidence.stage_count)}</p>
+       {x.review_evidence.events.map((event:Row)=><p key={String(event.request_ref)}>{String(event.stage)} — فقط ادعای آزمایشی ثبت‌شده</p>)}
       </details>
+      {x.review_evidence.stage_count===0&&<button disabled={busy} onClick={()=>void recordReviewClaim(x,'JOINT_COMMITTEE')}>ثبت ادعای آزمایشی کمیتهٔ مشترک</button>}
+      {x.review_evidence.stage_count===1&&<button disabled={busy} onClick={()=>void recordReviewClaim(x,'FINAL_HUMAN')}>ثبت ادعای آزمایشی بازبین نهایی</button>}
      </li>;
     })}</ul>
     <strong>مدل عملیاتی: هیچ؛ آموزش واقعی ممنوع؛ تأیید پزشکی: انجام نشده</strong>

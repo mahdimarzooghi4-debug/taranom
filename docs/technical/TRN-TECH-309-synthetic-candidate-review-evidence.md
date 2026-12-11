@@ -1,5 +1,7 @@
 # TRN-TECH-309 — Synthetic candidate review evidence packet (Sprint 288)
 
+Sprint 289 extends this packet with an append-only, unverified claim sequence documented in TRN-TECH-310.
+
 ## Implementation
 - Adds an immutable candidate review packet generated only from an integrity-checked synthetic cycle.
 - Binds the exact model/version/artifact, cycle receipt, dataset manifest, training run, and benchmark evidence by reference and digest. Reports partition counts without exposing source claims.
