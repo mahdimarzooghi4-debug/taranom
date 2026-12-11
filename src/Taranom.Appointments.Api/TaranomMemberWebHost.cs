@@ -72,7 +72,7 @@ public static class TaranomMemberWebHost
             options.Events.OnRedirectToLogin = context =>
             {
                 if (context.Request.Path.StartsWithSegments("/api") ||
-                    context.Request.Path.StartsWithSegments("/auth"))
+                    context.Request.Path.StartsWithSegments("/member/auth"))
                 {
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                     return Task.CompletedTask;
@@ -175,14 +175,14 @@ public static class TaranomMemberWebHost
     {
         if (endpoints.ServiceProvider.GetService<TaranomMemberWebHostSettings>() is null)
             return endpoints;
-        endpoints.MapGet("/auth/csrf", (HttpContext context, IAntiforgery antiforgery) =>
+        endpoints.MapGet("/member/auth/csrf", (HttpContext context, IAntiforgery antiforgery) =>
         {
             context.Response.Headers["Cache-Control"] = "no-store";
             context.Response.Headers["Pragma"] = "no-cache";
             var tokens = antiforgery.GetAndStoreTokens(context);
             return Results.Ok(new { requestToken = tokens.RequestToken });
         }).AllowAnonymous();
-        endpoints.MapGet("/auth/login", (HttpContext context) =>
+        endpoints.MapGet("/member/auth/login", (HttpContext context) =>
         {
             var returnUrl = context.Request.Query["returnUrl"].ToString();
             if (!IsLocalReturnPath(returnUrl))
@@ -190,7 +190,7 @@ public static class TaranomMemberWebHost
             return Results.Challenge(
                 new AuthenticationProperties { RedirectUri = returnUrl }, [OidcScheme]);
         }).AllowAnonymous();
-        endpoints.MapPost("/auth/logout", async (HttpContext context) =>
+        endpoints.MapPost("/member/auth/logout", async (HttpContext context) =>
         {
             await context.SignOutAsync(CookieScheme);
             return Results.NoContent();
