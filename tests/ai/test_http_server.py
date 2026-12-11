@@ -303,4 +303,57 @@ class HttpQaTests(unittest.TestCase):
         self.assertEqual([],v["data"]["training_cycles"])
         self.assertEqual([],v["data"]["model_versions"])
 
+
+    def test_http_candidate_review_packet_persists_exact_lineage_and_unresolved_evidence(self):
+        base="/internal/ai-test/v1"
+        self.assertEqual(200,self.request("POST",base+"/training-cycles",self.cycle_fixture())[0])
+        command={"tenant":"test:team","packet_ref":"test:http-review-packet",
+                 "request_ref":"test:http-review-request","cycle_ref":"test:http-cycle"}
+        first_data=None
+        for expected in ("SYNTHETIC_REVIEW_PACKET_PREPARED","REPLAY_SYNTHETIC_REVIEW_PACKET"):
+            code,headers,value=self.request("POST",base+"/candidate-review-packets",command)
+            self.assertEqual(200,code,value)
+            self.assertEqual("no-store",headers["Cache-Control"])
+            packet=value["data"]
+            self.assertEqual(expected,packet["status"])
+            self.assertEqual("TRN-TECH-309",packet["contract"])
+            self.assertEqual("SYNTHETIC_SHADOW_ONLY",packet["candidate"]["kind"])
+            self.assertEqual("test:http-cycle",packet["lineage"]["cycle_ref"])
+            self.assertEqual("NOT_RECORDED",packet["human_review_state"])
+            self.assertEqual(5,len(packet["required_human_evidence"]))
+            self.assertFalse(packet["candidate_approved"])
+            self.assertFalse(packet["clinical_evaluation"])
+            self.assertFalse(packet["production_allowed"])
+            self.assertFalse(value["adminAuthenticated"])
+            self.assertFalse(value["operatorAuthorized"])
+            self.assertFalse(value["productionAllowed"])
+            if first_data is None:
+                first_data={k:v for k,v in packet.items() if k!="status"}
+            else:
+                self.assertEqual(first_data,{k:v for k,v in packet.items() if k!="status"})
+        code,_,inventory=self.request("GET",base+"/inventory?tenant=test:team")
+        self.assertEqual(200,code,inventory)
+        saved=inventory["data"]["candidate_review_packets"]
+        self.assertEqual(1,len(saved))
+        self.assertEqual(first_data,{k:v for k,v in saved[0].items() if k not in ("status","packet_sha256")})
+        self.assertEqual("SYNTHETIC_REVIEW_PACKET_ONLY",saved[0]["status"])
+
+    def test_http_candidate_review_packet_denies_fake_authority_and_packet_ref_reuse(self):
+        base="/internal/ai-test/v1"
+        self.assertEqual(200,self.request("POST",base+"/training-cycles",self.cycle_fixture())[0])
+        packet={"tenant":"test:team","packet_ref":"test:http-review-packet",
+                "request_ref":"test:http-review-request","cycle_ref":"test:http-cycle"}
+        forged=dict(packet,candidate_approved=True)
+        self.assertEqual(400,self.request("POST",base+"/candidate-review-packets",forged)[0])
+        self.assertEqual(403,self.request("POST",base+"/candidate-review-packets",packet,
+                                          headers={"Authorization":"Bearer forged"})[0])
+        self.assertEqual(200,self.request("POST",base+"/candidate-review-packets",packet)[0])
+        conflict=dict(packet,request_ref="test:http-other-request")
+        self.assertEqual(409,self.request("POST",base+"/candidate-review-packets",conflict)[0])
+        self.assertEqual(404,self.request("POST",base+"/candidate-review-packets/approve",packet)[0])
+        _,_,inventory=self.request("GET",base+"/inventory?tenant=test:team")
+        self.assertEqual(1,len(inventory["data"]["candidate_review_packets"]))
+        self.assertFalse(inventory["data"]["candidate_review_packets"][0]["candidate_approved"])
+        self.assertFalse(inventory["data"]["candidate_review_packets"][0]["production_allowed"])
+
 if __name__=="__main__":unittest.main()
