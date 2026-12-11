@@ -30,6 +30,7 @@ await app.Services.GetRequiredService<AppointmentDatabaseBootstrap>()
     .InitializeAsync(app.Lifetime.ApplicationStopping);
 app.UseTaranomPanelAuthorization();
 app.UseTaranomMemberWebHost(memberWebHostEnabled);
+app.UseTaranomMemberStaticWeb();
 app.MapTaranomMemberWebHost();
 
 app.MapGet("/api/v1/me/appointment-scopes", async (

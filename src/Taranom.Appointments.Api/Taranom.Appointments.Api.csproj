@@ -6,4 +6,17 @@
     <PackageReference Include="Npgsql" Version="10.0.3" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
   </ItemGroup>
+  <PropertyGroup>
+    <MemberWebRoot>$(MSBuildProjectDirectory)/../../apps/member-web</MemberWebRoot>
+  </PropertyGroup>
+  <Target Name="BuildTaranomMemberWebForPublish" BeforeTargets="Publish" Condition="'$(PublishMemberWebAssets)' == 'true'">
+    <Exec Command="npm ci --prefix &quot;$(MemberWebRoot)&quot; --no-audit --no-fund" />
+    <Exec Command="npm run build --prefix &quot;$(MemberWebRoot)&quot;" />
+  </Target>
+  <Target Name="CopyTaranomMemberWebToPublish" AfterTargets="Publish" Condition="'$(PublishMemberWebAssets)' == 'true'">
+    <ItemGroup>
+      <_TaranomMemberWebFiles Include="$(MemberWebRoot)/dist/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_TaranomMemberWebFiles)" DestinationFiles="@(_TaranomMemberWebFiles->'$(PublishDir)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

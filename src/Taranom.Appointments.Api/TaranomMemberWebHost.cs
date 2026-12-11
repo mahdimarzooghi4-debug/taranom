@@ -30,9 +30,10 @@ public static class TaranomMemberWebHost
         ArgumentNullException.ThrowIfNull(configuration);
         var settings = configuration.GetSection(ConfigurationSection)
             .Get<TaranomMemberWebHostSettings>() ?? new TaranomMemberWebHostSettings();
-        if (!settings.Enabled) return false;
-        Validate(settings);
+        if (!settings.Enabled && !settings.ServeStaticWeb) return false;
+        if (settings.Enabled) Validate(settings);
         services.AddSingleton(settings);
+        if (!settings.Enabled) return false;
         services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-Taranom-CSRF";
@@ -170,10 +171,52 @@ public static class TaranomMemberWebHost
         return app;
     }
 
+    public static IApplicationBuilder UseTaranomMemberStaticWeb(
+        this IApplicationBuilder app)
+    {
+        var settings = app.ApplicationServices.GetService<TaranomMemberWebHostSettings>();
+        if (settings?.ServeStaticWeb != true) return app;
+        var webRoot = app.ApplicationServices.GetRequiredService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>().WebRootPath;
+        if (string.IsNullOrWhiteSpace(webRoot) ||
+            !File.Exists(Path.Combine(webRoot, "index.html")))
+            throw new InvalidOperationException(
+                "Taranom:MemberWebHost:ServeStaticWeb is enabled but wwwroot/index.html is missing. Publish with PublishMemberWebAssets=true.");
+
+        app.Use(async (context, next) =>
+        {
+            context.Response.OnStarting(() =>
+            {
+                context.Response.Headers["Content-Security-Policy"] =
+                    "default-src 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'none'; media-src 'none'";
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                context.Response.Headers["X-Frame-Options"] = "DENY";
+                context.Response.Headers["Referrer-Policy"] = "no-referrer";
+                context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+                if (context.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true)
+                    context.Response.Headers["Cache-Control"] = "no-store";
+                return Task.CompletedTask;
+            });
+            await next();
+        });
+        app.UseDefaultFiles();
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            OnPrepareResponse = context =>
+            {
+                if (string.Equals(Path.GetExtension(context.File.Name), ".html", StringComparison.OrdinalIgnoreCase))
+                    context.Context.Response.Headers["Cache-Control"] = "no-store";
+                else
+                    context.Context.Response.Headers["Cache-Control"] = "public,max-age=3600";
+            }
+        });
+        return app;
+    }
+
     public static IEndpointRouteBuilder MapTaranomMemberWebHost(
         this IEndpointRouteBuilder endpoints)
     {
-        if (endpoints.ServiceProvider.GetService<TaranomMemberWebHostSettings>() is null)
+        var settings = endpoints.ServiceProvider.GetService<TaranomMemberWebHostSettings>();
+        if (settings is null || !settings.Enabled)
             return endpoints;
         endpoints.MapGet("/member/auth/csrf", (HttpContext context, IAntiforgery antiforgery) =>
         {
@@ -233,6 +276,7 @@ public static class TaranomMemberWebHost
 public sealed class TaranomMemberWebHostSettings
 {
     public bool Enabled { get; set; }
+    public bool ServeStaticWeb { get; set; }
     public string Authority { get; set; } = "";
     public string TrustedIssuer { get; set; } = "";
     public string PublicOrigin { get; set; } = "";
