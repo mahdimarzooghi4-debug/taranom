@@ -13,46 +13,52 @@ declare global { interface Window { taranomSession?: TaranomSessionBridge } }
 function notifySessionRequired(){
  if(typeof window!=='undefined')window.dispatchEvent(new Event('taranom:session-required'));
 }
-function initializeCookieSessionHost(){
- if(typeof window==='undefined')return;
- const csrf=async()=>{
-  const response=await fetch('/auth/csrf',{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Accept':'application/json'}});
-  if(!response.ok)throw new Error('امنیت درخواست در دسترس نیست.');
-  const body=await response.json();
-  if(!body||typeof body.requestToken!=='string'||!body.requestToken.trim())throw new Error('توکن امنیتی پاسخ معتبر نیست.');
-  return body.requestToken;
- };
- const existing=window.taranomSession;
- void csrf().then(()=>{
-  window.taranomSession=Object.freeze({
-   ...(existing??{}),
-   useCookieSession:true,
-   getCsrfToken:csrf,
-   beginSignIn:()=>{
-    const returnUrl=window.location.pathname+window.location.search+window.location.hash;
-    window.location.assign('/auth/login?returnUrl='+encodeURIComponent(returnUrl));
-   }
-  });
-  window.dispatchEvent(new Event('taranom:session-host-ready'));
- }).catch(()=>{});
+let cookieHostProbe:Promise<boolean>|undefined;
+async function requestCookieCsrfToken(){
+ const response=await fetch('/member/auth/csrf',{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Accept':'application/json'}});
+ if(!response.ok)throw new Error('امنیت درخواست در دسترس نیست.');
+ const body=await response.json();
+ if(!body||typeof body.requestToken!=='string'||!body.requestToken.trim())throw new Error('توکن امنیتی پاسخ معتبر نیست.');
+ return body.requestToken;
 }
-initializeCookieSessionHost();
+async function discoverCookieSessionHost():Promise<boolean>{
+ if(typeof window==='undefined')return false;
+ if(!cookieHostProbe){
+  cookieHostProbe=(async()=>{
+   try{
+    await requestCookieCsrfToken();
+    const existing=window.taranomSession;
+    window.taranomSession=Object.freeze({
+     ...(existing??{}),
+     useCookieSession:true,
+     getCsrfToken:requestCookieCsrfToken,
+     beginSignIn:()=>{
+      const returnUrl=window.location.pathname+window.location.search+window.location.hash;
+      window.location.assign('/member/auth/login?returnUrl='+encodeURIComponent(returnUrl));
+     }
+    });
+    window.dispatchEvent(new Event('taranom:session-host-ready'));
+    return true;
+   }catch{return false}
+  })();
+ }
+ return cookieHostProbe;
+}
 export class AppointmentApiError extends Error {
  readonly status:number;
  constructor(status:number,message:string){super(message);this.status=status}
 }
 export async function api<T>(path:string,init:RequestInit={}):Promise<T>{
- const bridge=window.taranomSession;
+ let bridge=window.taranomSession;
  let token:string|undefined;
- try{token=await window.taranomSession?.getAccessToken?.()}catch{
-  init.signal?.throwIfAborted();
-  if(bridge?.useCookieSession!==true){
-   notifySessionRequired();
-   throw new AppointmentApiError(401,'نشست ورود در دسترس نیست؛ ورود امن را دوباره آغاز کنید.');
-  }
- }
+ try{token=await window.taranomSession?.getAccessToken?.()}catch{token=undefined}
  init.signal?.throwIfAborted();
  token=typeof token==='string'?token.trim():'';
+ if(!token&&bridge?.useCookieSession!==true){
+  await discoverCookieSessionHost();
+  init.signal?.throwIfAborted();
+  bridge=window.taranomSession;
+ }
  const cookieSession=!token&&bridge?.useCookieSession===true;
  if(!cookieSession){
   if(!token){
