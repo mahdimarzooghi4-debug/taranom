@@ -200,7 +200,7 @@ public static class TaranomMemberWebHost
 
     private static bool IsLocalReturnPath(string value) =>
         !string.IsNullOrWhiteSpace(value) && value.Length <= 2048 &&
-        value.StartsWith('/', StringComparison.Ordinal) &&
+        value.StartsWith("/", StringComparison.Ordinal) &&
         !value.StartsWith("//", StringComparison.Ordinal) &&
         !value.StartsWith("/\\", StringComparison.Ordinal) &&
         !value.Any(char.IsControl);
