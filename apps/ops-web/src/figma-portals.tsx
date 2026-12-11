@@ -16,6 +16,7 @@ const adminPages: PortalPage[] = [
   { key: 'prescriptions', title: 'نسخه‌ها', group: 'خدمات درمانی', icon: '▤', path: '/admin/prescriptions' },
   { key: 'finance', title: 'گزارش‌های مالی', group: 'مالی و حمایت', icon: '◈', path: '/admin/finance' },
   { key: 'insurance', title: 'بیمه و پیگیری مطالبات', group: 'بیمه و هماهنگی', icon: '◇', path: '/admin/insurance' },
+  { key: 'ai-governance', title: 'حاکمیت هوش مصنوعی', group: 'هوش مصنوعی و مدل', icon: '✦', path: '/admin/ai-governance' },
   { key: 'institutions', title: 'نهادهای حمایتی', group: 'مالی و حمایت', icon: '♧', path: '/admin/support-institutions' },
   { key: 'funds', title: 'صندوق‌های ترنم', group: 'مالی و حمایت', icon: '◉', path: '/admin/funds' },
   { key: 'access', title: 'سطوح دسترسی', group: 'مدیریت سامانه', icon: '⌑', path: '/admin/access' },
