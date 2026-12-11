@@ -413,7 +413,9 @@ class HttpQaTests(unittest.TestCase):
                    "medical_actor_ref":"test:claimed-doctor",
                    "technical_actor_ref":"test:claimed-doctor",
                    "evidence_packet_ref":"test:unverified-joint"}}
-        self.assertEqual(400,self.request("POST",base+"/candidate-review-evidence",joint)[0])
+        code,_,value=self.request("POST",base+"/candidate-review-evidence",joint)
+        self.assertEqual(409,code,value)
+        self.assertEqual("CLAIMED_REVIEW_ACTOR_CONFLICT",value["data"]["reason"])
         self.assertEqual(400,self.request("POST",base+"/candidate-review-evidence",
                                           dict(joint,production_allowed=True))[0])
         self.assertEqual(403,self.request("POST",base+"/candidate-review-evidence",joint,
