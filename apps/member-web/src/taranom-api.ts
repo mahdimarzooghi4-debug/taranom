@@ -13,6 +13,30 @@ declare global { interface Window { taranomSession?: TaranomSessionBridge } }
 function notifySessionRequired(){
  if(typeof window!=='undefined')window.dispatchEvent(new Event('taranom:session-required'));
 }
+function initializeCookieSessionHost(){
+ if(typeof window==='undefined')return;
+ const csrf=async()=>{
+  const response=await fetch('/auth/csrf',{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Accept':'application/json'}});
+  if(!response.ok)throw new Error('امنیت درخواست در دسترس نیست.');
+  const body=await response.json();
+  if(!body||typeof body.requestToken!=='string'||!body.requestToken.trim())throw new Error('توکن امنیتی پاسخ معتبر نیست.');
+  return body.requestToken;
+ };
+ const existing=window.taranomSession;
+ void csrf().then(()=>{
+  window.taranomSession=Object.freeze({
+   ...(existing??{}),
+   useCookieSession:true,
+   getCsrfToken:csrf,
+   beginSignIn:()=>{
+    const returnUrl=window.location.pathname+window.location.search+window.location.hash;
+    window.location.assign('/auth/login?returnUrl='+encodeURIComponent(returnUrl));
+   }
+  });
+  window.dispatchEvent(new Event('taranom:session-host-ready'));
+ }).catch(()=>{});
+}
+initializeCookieSessionHost();
 export class AppointmentApiError extends Error {
  readonly status:number;
  constructor(status:number,message:string){super(message);this.status=status}
