@@ -104,3 +104,88 @@ test('AI135-02 forged approved Shadow result and production route denied',async(
  await expect(page.getByRole('status')).toContainText('داده نامعتبر');
  await expect(page.getByTestId('ai-qa-inventory')).toHaveCount(0);
 });
+
+test('AI285-01 real atomic cycle, receipt reconciliation and restart-safe replay',async({page,request})=>{
+ const tenant='test:cycle-'+Math.random().toString(16).slice(2);
+ const outside:string[]=[];
+ page.on('request',req=>{if(!req.url().startsWith(host+'/'))outside.push(req.url());});
+ await page.goto(host+'/operations/ai-lab');
+ await page.getByRole('textbox',{name:'محدوده تست'}).fill(tenant);
+ await page.getByRole('button',{name:'بازخوانی رجیستری'}).click();
+ const inventory=page.getByTestId('ai-qa-inventory');
+ await expect(inventory).toContainText('چرخه کامل: 0');
+ const run=page.getByRole('button',{name:'اجرای چرخه کامل آزمایشی'});
+ await expect(run).toBeDisabled();
+ await page.getByRole('button',{name:'ثبت منابع آزمایشی چرخه'}).click();
+ await expect(inventory).toContainText('منابع ثبت‌شده: 3');
+ await expect(inventory).toContainText('Dataset: 0');
+ await run.click();
+ await expect(inventory).toContainText('چرخه کامل: 1');
+ await expect(inventory).toContainText('Dataset: 1');
+ const receipt=page.getByTestId('ai-cycle-receipt');
+ await expect(receipt).toHaveCount(1);
+ await expect(receipt).toContainText('Baseline MSE 9 / Shadow MSE 0');
+ await expect(receipt).toContainText('تأیید مدل: خیر');
+ const response=await request.get(host+'/internal/ai-test/v1/inventory?tenant='+encodeURIComponent(tenant));
+ const payload=await response.json();
+ expect(payload.adminAuthenticated).toBe(false);
+ expect(payload.productionAllowed).toBe(false);
+ expect(payload.data.training_cycles).toHaveLength(1);
+ const first=payload.data.training_cycles[0];
+ expect(first.clinical_evaluation).toBe(false);
+ await page.reload();
+ await page.getByRole('textbox',{name:'محدوده تست'}).fill(tenant);
+ await page.getByRole('button',{name:'بازخوانی رجیستری'}).click();
+ await expect(receipt).toHaveCount(1);
+ await run.click();
+ await expect(page.getByRole('status')).toContainText('بدون ایجاد نسخه تکراری');
+ const again=await request.get(host+'/internal/ai-test/v1/inventory?tenant='+encodeURIComponent(tenant));
+ expect((await again.json()).data.training_cycles).toEqual([first]);
+ expect(outside).toEqual([]);
+});
+
+test('AI285-02 lost committed response clears display; explicit read reconciles without automatic replay',async({page,request})=>{
+ const tenant='test:cycle-lost-'+Math.random().toString(16).slice(2);
+ await page.goto(host+'/operations/ai-lab');
+ await page.getByRole('textbox',{name:'محدوده تست'}).fill(tenant);
+ await page.getByRole('button',{name:'ثبت منابع آزمایشی چرخه'}).click();
+ await expect(page.getByTestId('ai-qa-inventory')).toContainText('منابع ثبت‌شده: 3');
+ let posts=0;
+ await page.route('**/internal/ai-test/v1/training-cycles',async route=>{
+  posts++;
+  const response=await route.fetch();
+  expect(response.status()).toBe(200);
+  await route.abort();
+ });
+ await page.getByRole('button',{name:'اجرای چرخه کامل آزمایشی'}).click();
+ await expect(page.getByRole('status')).toContainText('نتیجه چرخه تأیید نشد');
+ await expect(page.getByTestId('ai-qa-inventory')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'اجرای چرخه کامل آزمایشی'})).toBeDisabled();
+ await page.getByRole('button',{name:'بازخوانی رجیستری'}).click();
+ await expect(page.getByTestId('ai-cycle-receipt')).toHaveCount(1);
+ expect(posts).toBe(1);
+ const data=await request.get(host+'/internal/ai-test/v1/inventory?tenant='+encodeURIComponent(tenant));
+ expect((await data.json()).data.training_cycles).toHaveLength(1);
+});
+
+test('AI285-03 forged cycle approval or wrong lineage invalidates the entire inventory',async({page,request})=>{
+ const tenant='test:cycle-forged-'+Math.random().toString(16).slice(2);
+ await page.goto(host+'/operations/ai-lab');
+ await page.getByRole('textbox',{name:'محدوده تست'}).fill(tenant);
+ await page.getByRole('button',{name:'ثبت منابع آزمایشی چرخه'}).click();
+ await expect(page.getByTestId('ai-qa-inventory')).toContainText('منابع ثبت‌شده: 3');
+ await page.getByRole('button',{name:'اجرای چرخه کامل آزمایشی'}).click();
+ await expect(page.getByTestId('ai-cycle-receipt')).toHaveCount(1);
+ const response=await request.get(host+'/internal/ai-test/v1/inventory?tenant='+encodeURIComponent(tenant));
+ const original=await response.json();
+ for(const patch of [{candidate_approved:true},{dataset_ref:'test:built-'+'A'.repeat(64)}]){
+  await page.route('**/internal/ai-test/v1/inventory?*',route=>route.fulfill({
+   status:200,contentType:'application/json',body:JSON.stringify({...original,data:{...original.data,
+    training_cycles:[{...original.data.training_cycles[0],...patch}]}})
+  }));
+  await page.getByRole('button',{name:'بازخوانی رجیستری'}).click();
+  await expect(page.getByRole('status')).toContainText('داده نامعتبر');
+  await expect(page.getByTestId('ai-qa-inventory')).toHaveCount(0);
+  await page.unroute('**/internal/ai-test/v1/inventory?*');
+ }
+});

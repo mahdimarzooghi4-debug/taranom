@@ -188,4 +188,63 @@ class HttpQaTests(unittest.TestCase):
         bad=retiring();bad["rights_verified"]=True
         self.assertEqual(400,self.request("POST","/internal/ai-test/v1/source-retire",bad)[0])
 
+    def cycle_fixture(self):
+        from tests.ai.test_shadow_training import sample_manifest,train,bench
+        from tests.ai.test_source_provenance import claim
+        base="/internal/ai-test/v1"
+        for source in sample_manifest()["sources"]:
+            status,_,value=self.request("POST",base+"/source-claims",claim(source))
+            self.assertEqual(200,status,value)
+        status,_,v=self.request("GET",base+"/inventory?tenant=test:team")
+        self.assertEqual(200,status,v)
+        head=v["data"]["source_provenance"]
+        training=train();training.pop("dataset_ref")
+        benchmark=bench();benchmark.pop("training_ref")
+        return {"tenant":"test:team","cycle_ref":"test:http-cycle","request_ref":"test:http-cycle-once",
+            "dataset_build":{"tenant":"test:team","purpose_ref":"test:research","category_ref":"test:synthetic",
+                "policy_ref":"test:fixture-policy","policy_revision":1,
+                "expected_provenance_seq":head["latest_event_seq"],"expected_provenance_sha256":head["latest_event_sha256"],
+                "source_refs":["test:s1","test:s2","test:s3"]},"training":training,"benchmark":benchmark}
+
+    def test_http_atomic_cycle_and_exact_inventory_replay(self):
+        command=self.cycle_fixture()
+        base="/internal/ai-test/v1"
+        for expected in ("SYNTHETIC_CYCLE_COMPLETED","REPLAY_SYNTHETIC_CYCLE"):
+            status,headers,value=self.request("POST",base+"/training-cycles",command)
+            self.assertEqual(200,status,value)
+            self.assertEqual(expected,value["data"]["status"])
+            self.assertEqual("no-store",headers["Cache-Control"])
+            for key in ("adminAuthenticated","operatorAuthorized","trainingAllowed","inferenceSupported","stageAllowed","productionAllowed"):
+                self.assertFalse(value[key])
+            status,_,inventory=self.request("GET",base+"/inventory?tenant=test:team")
+            self.assertEqual(200,status,inventory)
+            data=inventory["data"]
+            self.assertEqual(1,len(data["training_cycles"]))
+            self.assertEqual({k:v for k,v in value["data"].items() if k!="status"},data["training_cycles"][0])
+            self.assertEqual(("9","0"),(data["training_cycles"][0]["baseline_mse"],data["training_cycles"][0]["shadow_mse"]))
+            self.assertEqual([1,1,1,1],[len(data[k]) for k in ("datasets","model_versions","training_runs","shadow_benchmarks")])
+        status,_,other=self.request("GET",base+"/inventory?tenant=test:other")
+        self.assertEqual(200,status)
+        self.assertEqual([],other["data"]["training_cycles"])
+
+    def test_http_cycle_rejects_leak_stale_head_and_authority_without_partial_state(self):
+        command=self.cycle_fixture()
+        base="/internal/ai-test/v1"
+        import copy
+        bad=copy.deepcopy(command);bad["benchmark"]["samples"][0]["source_ref"]="test:s1"
+        stale=copy.deepcopy(command);stale["dataset_build"]["expected_provenance_sha256"]="B"*64
+        forged=dict(command,production_allowed=True)
+        for body in (bad,stale,forged):
+            status,_,v=self.request("POST",base+"/training-cycles",body)
+            self.assertEqual(400,status,v)
+            self.assertFalse(v["productionAllowed"])
+        self.assertEqual(403,self.request("POST",base+"/training-cycles",command,headers={"Authorization":"Bearer forged"})[0])
+        self.assertEqual(403,self.request("POST",base+"/training-cycles",command,headers={"Origin":"https://evil.example"})[0])
+        self.assertEqual(404,self.request("POST",base+"/training-cycles?tenant=test:other",command)[0])
+        status,_,v=self.request("GET",base+"/inventory?tenant=test:team")
+        self.assertEqual(200,status,v)
+        for key in ("training_cycles","datasets","model_versions","training_runs","shadow_benchmarks"):
+            self.assertEqual([],v["data"][key])
+        self.assertEqual(400,self.request("GET",base+"/inventory?malformed")[0])
+
 if __name__=="__main__":unittest.main()

@@ -95,7 +95,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200,"SYNTHETIC_QA_ONLY",{"persistentDatabase":True})
             return
         if part.path==BASE+"/inventory":
-            query=parse_qs(part.query,keep_blank_values=True,strict_parsing=True)
+            try:query=parse_qs(part.query,keep_blank_values=True,strict_parsing=True)
+            except ValueError:
+                self.reply(400,"INVALID_TENANT_QUERY");return
             if set(query)!={"tenant"} or len(query["tenant"])!=1:
                 self.reply(400,"INVALID_TENANT_QUERY");return
             try:
@@ -144,9 +146,11 @@ class Handler(BaseHTTPRequestHandler):
         part=urlsplit(self.path)
         from .training import fit, compare
         from .provenance import register,retire
+        from .cycle import run_cycle
         actions={BASE+"/source-claims":lambda body:register(self.registry,body),
                  BASE+"/source-retire":lambda body:retire(self.registry,body),
                  BASE+"/datasets":self.registry.freeze_dataset,
+                 BASE+"/training-cycles":lambda body:run_cycle(self.registry,body),
                  BASE+"/models":self.registry.register_model,
                  BASE+"/evaluations":self.registry.evaluate_synthetic,
                  BASE+"/shadow-training":lambda data:fit(self.registry,data),
