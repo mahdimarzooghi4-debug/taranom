@@ -44,7 +44,7 @@ export class AppointmentApiError extends Error {
 export async function api<T>(path:string,init:RequestInit={}):Promise<T>{
  const bridge=window.taranomSession;
  let token:string|undefined;
- try{token=await bridge?.getAccessToken?.()}catch{
+ try{token=await window.taranomSession?.getAccessToken()}catch{
   init.signal?.throwIfAborted();
   if(bridge?.useCookieSession!==true){
    notifySessionRequired();
@@ -71,7 +71,8 @@ export async function api<T>(path:string,init:RequestInit={}):Promise<T>{
   if(typeof csrfToken!=='string'||!csrfToken.trim())throw new AppointmentApiError(403,'توکن امنیتی درخواست معتبر نیست.');
   headers.set('X-Taranom-CSRF',csrfToken);
  }
- const response=await fetch(path,{...init,method,redirect:'error',credentials:cookieSession?'same-origin':'omit',cache:'no-store',headers});
+ const requestOptions:RequestInit=cookieSession?{credentials:'same-origin'}:{credentials:'omit'};
+ const response=await fetch(path,{...init,...requestOptions,method,redirect:'error',cache:'no-store',headers});
  if(!response.ok){
   if(response.status===401)notifySessionRequired();
   throw new AppointmentApiError(response.status,response.status===401?'نشست ورود معتبر نیست یا منقضی شده است.':response.status===403?'دسترسی نوبت این حساب فعال نیست.':response.status===409?'وضعیت نوبت تغییر کرده؛ فهرست را تازه کنید.':'دریافت پاسخ سرویس نوبت‌دهی ناموفق بود.');
