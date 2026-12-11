@@ -55,10 +55,14 @@ def verify_release_dependencies():
     assert body["requiredOwnersUnassigned"] == 19
     assert len(body["workItems"]) == 19
     assert len(body["engineeringCandidates"]) == 39
-    assert body["technicalReferencesPresent"] == 26
-    assert body["technicalReferencesMissing"] == 13
+    assert body["technicalReferencesPresent"] == 27
+    assert body["technicalReferencesMissing"] == 12
     assert len([x for x in body["engineeringCandidates"]
-                if x["evidenceLane"] == "MISSING_CODE_TEST_REFERENCE"]) == 13
+                if x["evidenceLane"] == "MISSING_CODE_TEST_REFERENCE"]) == 12
+    recovery = next(x for x in body["engineeringCandidates"] if x["id"] == "TRN-CAP-12-03")
+    assert recovery["evidenceClass"] == "EPHEMERAL_CI_INTEGRATION_ONLY"
+    assert recovery["codeRef"] == "tools/recovery/rehearse_ephemeral_postgres.py"
+    assert recovery["testRef"] == "tests/policy_checks/test_ephemeral_pg_recovery.py"
     assert all(x["engineeringReadiness"] == "NOT_ESTABLISHED"
                and x["formalAcceptanceObserved"] is False
                and x["relatedUnverifiedRequirements"] for x in body["engineeringCandidates"])

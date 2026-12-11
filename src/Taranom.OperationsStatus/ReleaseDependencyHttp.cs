@@ -54,7 +54,7 @@ internal static class ReleaseDependencyHttp
             blockedDomains=17,candidateCapabilities=39,requiredOwnersUnassigned=19,
             sourceFingerprint=source.Value.Fingerprint,workItems=source.Value.Rows,
             engineeringCandidates=source.Value.Candidates,
-            technicalReferencesPresent=26,technicalReferencesMissing=13
+            technicalReferencesPresent=27,technicalReferencesMissing=12
         });
     }
 
@@ -200,8 +200,8 @@ internal static class ReleaseDependencyHttp
                 }
             }
             if(candidates.Count!=39||
-               candidates.Count(x=>x.EvidenceLane=="MISSING_CODE_TEST_REFERENCE")!=13||
-               candidates.Count(x=>x.EvidenceLane=="NONPRODUCTION_REFERENCE_ONLY")!=26||
+               candidates.Count(x=>x.EvidenceLane=="MISSING_CODE_TEST_REFERENCE")!=12||
+               candidates.Count(x=>x.EvidenceLane=="NONPRODUCTION_REFERENCE_ONLY")!=27||
                candidates.Select(x=>x.Id).Distinct(StringComparer.Ordinal).Count()!=39)
                 return null;
             return (fingerprint,rows.ToArray(),candidates.ToArray());
