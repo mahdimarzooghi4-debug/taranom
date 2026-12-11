@@ -3,17 +3,34 @@ export type MemberAppointment = {
  memberRef: string; slotRef: string; startsAt: string;
  state: 'Booked' | 'CancelledByMember';
 };
-declare global { interface Window { taranomSession?: { getAccessToken:()=>Promise<string>|string } } }
+export interface TaranomSessionBridge {
+ getAccessToken:()=>Promise<string>|string;
+ beginSignIn?:()=>Promise<void>|void;
+}
+declare global { interface Window { taranomSession?: TaranomSessionBridge } }
+function notifySessionRequired(){
+ if(typeof window!=='undefined')window.dispatchEvent(new Event('taranom:session-required'));
+}
 export class AppointmentApiError extends Error {
  readonly status:number;
  constructor(status:number,message:string){super(message);this.status=status}
 }
 export async function api<T>(path:string,init:RequestInit={}):Promise<T>{
- const token=await window.taranomSession?.getAccessToken();
+ let token:string|undefined;
+ try{token=await window.taranomSession?.getAccessToken()}catch{
+  init.signal?.throwIfAborted();notifySessionRequired();
+  throw new AppointmentApiError(401,'نشست ورود در دسترس نیست؛ ورود امن را دوباره آغاز کنید.');
+ }
  init.signal?.throwIfAborted();
- if(!token)throw new AppointmentApiError(401,'برای ادامه، ابتدا باید نشست ورود معتبر برقرار شود.');
+ if(typeof token!=='string'||!token.trim()){
+  notifySessionRequired();
+  throw new AppointmentApiError(401,'برای ادامه، ابتدا باید نشست ورود معتبر برقرار شود.');
+ }
  const response=await fetch(path,{...init,redirect:'error',credentials:'omit',cache:'no-store',headers:{'Accept':'application/json','Authorization':'Bearer '+token,...(init.body?{'Content-Type':'application/json'}:{}),...init.headers}});
- if(!response.ok)throw new AppointmentApiError(response.status,response.status===401?'نشست ورود معتبر نیست یا منقضی شده است.':response.status===403?'دسترسی نوبت این حساب فعال نیست.':response.status===409?'وضعیت نوبت تغییر کرده؛ فهرست را تازه کنید.':'دریافت پاسخ سرویس نوبت‌دهی ناموفق بود.');
+ if(!response.ok){
+  if(response.status===401)notifySessionRequired();
+  throw new AppointmentApiError(response.status,response.status===401?'نشست ورود معتبر نیست یا منقضی شده است.':response.status===403?'دسترسی نوبت این حساب فعال نیست.':response.status===409?'وضعیت نوبت تغییر کرده؛ فهرست را تازه کنید.':'دریافت پاسخ سرویس نوبت‌دهی ناموفق بود.');
+ }
  return await response.json() as T;
 }
 export async function getMyAppointments(signal?:AbortSignal){
