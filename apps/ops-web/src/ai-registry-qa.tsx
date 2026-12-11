@@ -310,14 +310,16 @@ export function OfflineAiQaApp(){
   setBusy(true);setRows(null);
   try{
    const receipt=await call('/candidate-review-evidence',body);
-   if(!object(receipt)||!reviewEvidenceRow(receipt.review_evidence,tenant,String(packet.packet_ref))||
-    receipt.review_evidence.stage_count!==expected+1||receipt.review_evidence.final_human_approval!==false||
-    receipt.review_evidence.candidate_approved!==false||receipt.review_evidence.production_allowed!==false)
+   if(!object(receipt)||!reviewEvidenceRow(receipt.review_evidence,tenant,String(packet.packet_ref)))
+    throw Error('UNVERIFIED_REVIEW_CLAIM');
+   const receiptReview=receipt.review_evidence as Row;
+   if(receiptReview.stage_count!==expected+1||receiptReview.final_human_approval!==false||
+    receiptReview.candidate_approved!==false||receiptReview.production_allowed!==false)
     throw Error('UNVERIFIED_REVIEW_CLAIM');
    const data=await call('/inventory?tenant='+encodeURIComponent(tenant));
    if(!validInventory(data,tenant))throw Error('UNVERIFIED_INVENTORY');
    const saved=data.candidate_review_packets.find(x=>x.packet_ref===packet.packet_ref);
-   if(!saved||JSON.stringify(saved.review_evidence)!==JSON.stringify(receipt.review_evidence))
+   if(!saved||JSON.stringify(saved.review_evidence)!==JSON.stringify(receiptReview))
     throw Error('REVIEW_CLAIM_NOT_CONFIRMED');
    setRows(data);
    setFeedback('ادعای شواهد آزمایشی ذخیره و بازخوانی شد؛ هویت و تأیید انسانی همچنان راستی‌آزمایی‌نشده است.');
@@ -419,16 +421,17 @@ export function OfflineAiQaApp(){
     <h3>بسته‌های شواهد برای بازبینی انسانی</h3>
     <ul>{rows.candidate_review_packets.map(x=>{
      const candidate=x.candidate as Row,required=x.required_human_evidence as Row[];
+     const review=x.review_evidence as Row,events=review.events as Row[];
      return <li key={String(x.packet_ref)} data-testid="ai-candidate-review-packet">
       نسخه <bdi>{String(candidate.model_version_ref)}</bdi> — وضعیت: فقط بسته آزمایشی — بازبینی انسانی: ثبت نشده
       <details><summary>موارد لازم برای بازبینی و اثر انگشت</summary>
        <p>اثر انگشت بسته: <bdi>{String(x.packet_sha256)}</bdi></p>
        {required.map(item=><p key={String(item.requirement)}>{String(item.requirement)}: {String(item.status)}</p>)}
-       <p>تاریخچه ادعاها: {String(x.review_evidence.state)}؛ تعداد مراحل: {String(x.review_evidence.stage_count)}</p>
-       {x.review_evidence.events.map((event:Row)=><p key={String(event.request_ref)}>{String(event.stage)} — فقط ادعای آزمایشی ثبت‌شده</p>)}
+       <p>تاریخچه ادعاها: {String(review.state)}؛ تعداد مراحل: {String(review.stage_count)}</p>
+       {events.map((event:Row)=><p key={String(event.request_ref)}>{String(event.stage)} — فقط ادعای آزمایشی ثبت‌شده</p>)}
       </details>
-      {x.review_evidence.stage_count===0&&<button disabled={busy} onClick={()=>void recordReviewClaim(x,'JOINT_COMMITTEE')}>ثبت ادعای آزمایشی کمیتهٔ مشترک</button>}
-      {x.review_evidence.stage_count===1&&<button disabled={busy} onClick={()=>void recordReviewClaim(x,'FINAL_HUMAN')}>ثبت ادعای آزمایشی بازبین نهایی</button>}
+      {review.stage_count===0&&<button disabled={busy} onClick={()=>void recordReviewClaim(x,'JOINT_COMMITTEE')}>ثبت ادعای آزمایشی کمیتهٔ مشترک</button>}
+      {review.stage_count===1&&<button disabled={busy} onClick={()=>void recordReviewClaim(x,'FINAL_HUMAN')}>ثبت ادعای آزمایشی بازبین نهایی</button>}
      </li>;
     })}</ul>
     <strong>مدل عملیاتی: هیچ؛ آموزش واقعی ممنوع؛ تأیید پزشکی: انجام نشده</strong>
