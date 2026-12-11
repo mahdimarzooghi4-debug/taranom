@@ -34,24 +34,22 @@ function planRow(y:unknown,tenant:string):y is Row {
 }
 function sameRow(a:Row,b:Row){return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k]);}
 function candidatePacketRow(y:unknown,tenant:string):y is Row {
- if(!object(y)||y.contract!=='TRN-TECH-309'||y.tenant!==tenant||!isRef(y.packet_ref)||
-  !['SYNTHETIC_EVIDENCE_PREPARED','SYNTHETIC_REVIEW_PACKET_ONLY'].includes(String(y.state))||
-  !object(y.candidate)||y.candidate.kind!=='SYNTHETIC_SHADOW_ONLY'||
-  !isRef(y.candidate.model_ref)||!isRef(y.candidate.model_version_ref)||
-  !isDigest(y.candidate.artifact_sha256)||y.candidate.candidate_approved!==false||
-  y.candidate.production_allowed!==false||!object(y.lineage)||
-  !isRef(y.lineage.cycle_ref)||!isDigest(y.lineage.cycle_receipt_sha256)||
-  !isDigest(y.lineage.manifest_sha256)||!isDigest(y.lineage.benchmark_evidence_sha256)||
-  !object(y.source_summary)||!count(y.source_summary.source_count)||
-  !count(y.source_summary.training_source_count)||!count(y.source_summary.independent_evaluation_source_count)||
-  y.source_summary.claims_status!=='UNVERIFIED_SYNTHETIC_CLAIMS_ONLY'||y.source_summary.rights_verified!==false||
-  !Array.isArray(y.required_human_evidence)||y.required_human_evidence.length!==5||
-  !y.required_human_evidence.every((x:unknown)=>object(x)&&typeof x.requirement==='string'&&
-   ['NOT_VERIFIED','NOT_RECORDED','NOT_PERFORMED'].includes(String(x.status)))||
-  y.human_review_state!=='NOT_RECORDED'||y.clinical_evaluation!==false||
-  y.candidate_approved!==false||y.production_allowed!==false||!isDigest(y.packet_sha256)||
-  !['SYNTHETIC_REVIEW_PACKET_PREPARED','REPLAY_SYNTHETIC_REVIEW_PACKET','SYNTHETIC_REVIEW_PACKET_ONLY'].includes(String(y.status)))return false;
- return true;
+ if(!object(y))return false;
+ const candidate=y.candidate,lineage=y.lineage,source=y.source_summary,required=y.required_human_evidence;
+ if(!object(candidate)||!object(lineage)||!object(source)||!Array.isArray(required))return false;
+ return y.contract==='TRN-TECH-309'&&y.tenant===tenant&&isRef(y.packet_ref)&&
+  ['SYNTHETIC_EVIDENCE_PREPARED','SYNTHETIC_REVIEW_PACKET_ONLY'].includes(String(y.state))&&
+  candidate.kind==='SYNTHETIC_SHADOW_ONLY'&&isRef(candidate.model_ref)&&isRef(candidate.model_version_ref)&&
+  isDigest(candidate.artifact_sha256)&&candidate.candidate_approved===false&&candidate.production_allowed===false&&
+  isRef(lineage.cycle_ref)&&isDigest(lineage.cycle_receipt_sha256)&&isDigest(lineage.manifest_sha256)&&
+  isDigest(lineage.benchmark_evidence_sha256)&&count(source.source_count)&&
+  count(source.training_source_count)&&count(source.independent_evaluation_source_count)&&
+  source.claims_status==='UNVERIFIED_SYNTHETIC_CLAIMS_ONLY'&&source.rights_verified===false&&
+  required.length===5&&required.every((x:unknown)=>object(x)&&typeof x.requirement==='string'&&
+   ['NOT_VERIFIED','NOT_RECORDED','NOT_PERFORMED'].includes(String(x.status)))&&
+  y.human_review_state==='NOT_RECORDED'&&y.clinical_evaluation===false&&
+  y.candidate_approved===false&&y.production_allowed===false&&isDigest(y.packet_sha256)&&
+  ['SYNTHETIC_REVIEW_PACKET_PREPARED','REPLAY_SYNTHETIC_REVIEW_PACKET','SYNTHETIC_REVIEW_PACKET_ONLY'].includes(String(y.status));
 }
 
 function provenanceRow(y:unknown,tenant:string):y is Row {
@@ -116,10 +114,13 @@ function validInventory(raw:unknown,tenant:string):raw is Inventory {
    x.training_runs!.some(t=>t.training_ref===y.training_ref&&t.model_ref===y.model_ref&&t.version_ref===y.model_version_ref&&t.artifact_sha256===y.artifact_sha256)&&
    x.shadow_benchmarks!.some(b=>b.benchmark_ref===y.benchmark_ref&&b.training_ref===y.training_ref&&
     ['baseline_mse','shadow_mse','baseline_mae','shadow_mae'].every(k=>b[k]===y[k])))&&
-  x.candidate_review_packets.every(y=>candidatePacketRow(y,tenant)&&
-   x.training_cycles!.some(c=>c.cycle_ref===y.lineage.cycle_ref&&c.model_ref===y.candidate.model_ref&&
-    c.model_version_ref===y.candidate.model_version_ref&&c.artifact_sha256===y.candidate.artifact_sha256&&
-    c.benchmark_evidence_sha256===y.lineage.benchmark_evidence_sha256))&&
+  x.candidate_review_packets.every(y=>{
+   if(!candidatePacketRow(y,tenant))return false;
+   const candidate=y.candidate as Row,lineage=y.lineage as Row;
+   return x.training_cycles!.some(c=>c.cycle_ref===lineage.cycle_ref&&c.model_ref===candidate.model_ref&&
+    c.model_version_ref===candidate.model_version_ref&&c.artifact_sha256===candidate.artifact_sha256&&
+    c.benchmark_evidence_sha256===lineage.benchmark_evidence_sha256);
+  })&&
   new Set(x.candidate_review_packets.map(y=>y.packet_ref)).size===x.candidate_review_packets.length;
 }
 const base='/internal/ai-test/v1';
@@ -269,9 +270,10 @@ export function OfflineAiQaApp(){
   setBusy(true);setRows(null);
   try{
    const receipt=await call('/candidate-review-packets',{tenant,packet_ref:packetRef,request_ref:requestRef,cycle_ref:cycle.cycle_ref});
-   if(!candidatePacketRow(receipt,tenant)||receipt.packet_ref!==packetRef||
-    receipt.lineage.cycle_ref!==cycle.cycle_ref||receipt.status==='SYNTHETIC_REVIEW_PACKET_ONLY')
-    throw Error('UNVERIFIED_CANDIDATE_REVIEW_PACKET');
+   if(!candidatePacketRow(receipt,tenant))throw Error('UNVERIFIED_CANDIDATE_REVIEW_PACKET');
+   const receiptLineage=receipt.lineage as Row;
+   if(receipt.packet_ref!==packetRef||receiptLineage.cycle_ref!==cycle.cycle_ref||
+    receipt.status==='SYNTHETIC_REVIEW_PACKET_ONLY')throw Error('UNVERIFIED_CANDIDATE_REVIEW_PACKET');
    const data=await call('/inventory?tenant='+encodeURIComponent(tenant));
    if(!validInventory(data,tenant))throw Error('UNVERIFIED_INVENTORY');
    const saved=data.candidate_review_packets.find(x=>x.packet_ref===packetRef);
@@ -375,13 +377,16 @@ export function OfflineAiQaApp(){
      <details><summary>اثر انگشت طرح</summary><bdi>{String(x.plan_sha256)}</bdi></details>
     </li>)}</ul>
     <h3>بسته‌های شواهد برای بازبینی انسانی</h3>
-    <ul>{rows.candidate_review_packets.map(x=><li key={String(x.packet_ref)} data-testid="ai-candidate-review-packet">
-     نسخه <bdi>{String(x.candidate.model_version_ref)}</bdi> — وضعیت: فقط بسته آزمایشی — بازبینی انسانی: ثبت نشده
-     <details><summary>موارد لازم برای بازبینی و اثر انگشت</summary>
-      <p>اثر انگشت بسته: <bdi>{String(x.packet_sha256)}</bdi></p>
-      {x.required_human_evidence.map((item:Row)=><p key={String(item.requirement)}>{String(item.requirement)}: {String(item.status)}</p>)}
-     </details>
-    </li>)}</ul>
+    <ul>{rows.candidate_review_packets.map(x=>{
+     const candidate=x.candidate as Row,required=x.required_human_evidence as Row[];
+     return <li key={String(x.packet_ref)} data-testid="ai-candidate-review-packet">
+      نسخه <bdi>{String(candidate.model_version_ref)}</bdi> — وضعیت: فقط بسته آزمایشی — بازبینی انسانی: ثبت نشده
+      <details><summary>موارد لازم برای بازبینی و اثر انگشت</summary>
+       <p>اثر انگشت بسته: <bdi>{String(x.packet_sha256)}</bdi></p>
+       {required.map(item=><p key={String(item.requirement)}>{String(item.requirement)}: {String(item.status)}</p>)}
+      </details>
+     </li>;
+    })}</ul>
     <strong>مدل عملیاتی: هیچ؛ آموزش واقعی ممنوع؛ تأیید پزشکی: انجام نشده</strong>
    </section>}
    <footer>TRN-TECH-141/142/143/144/309 | فقط localhost و داده ساختگی | بدون حق مدیریت Production</footer>
