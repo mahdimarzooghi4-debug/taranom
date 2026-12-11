@@ -28,7 +28,7 @@ Supply these values through protected deployment configuration, never in source 
 | `Taranom:MemberWebHost:ClientSecret` | Managed secret-store value |
 | `Taranom:MemberWebHost:SessionHours` | Integer 1–24; default 8 |
 
-Register exactly `{PublicOrigin}/signin-oidc` with the identity provider. Serve the member bundle and API on the same origin and terminate TLS correctly. If TLS terminates upstream, configure forwarded headers only for explicitly trusted proxy addresses.
+The API's existing `Taranom:Authentication:Oidc` settings must also be configured, and their `TrustedIssuer` must match this host's issuer. Register exactly `{PublicOrigin}/signin-oidc` with the identity provider. Serve the member bundle and API on the same origin and terminate TLS correctly. If TLS terminates upstream, configure forwarded headers only for explicitly trusted proxy addresses.
 
 ## Browser integration
 
