@@ -481,14 +481,14 @@
     {
       "epic_id": "TRN-EP-12",
       "capability_id": "TRN-CAP-12-03",
-      "capability": "Actual backup, restore and recovery verification",
+      "capability": "Ephemeral synthetic PostgreSQL backup/restore and integrity rehearsal",
       "decision_refs": [
         "TRN-BIZ-030",
         "TRN-BIZ-040"
       ],
-      "implementation_ref": null,
-      "test_ref": null,
-      "evidence_class": "NO_EVIDENCE",
+      "implementation_ref": "tools/recovery/rehearse_ephemeral_postgres.py",
+      "test_ref": ".github/workflows/taranom-full-regression-reusable.yml",
+      "evidence_class": "SYNTHETIC_INTERNAL",
       "formal_acceptance_observed": false
     },
     {
