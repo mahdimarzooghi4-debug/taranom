@@ -19,8 +19,10 @@ FETCH_OPTIONS = {
     "redirect": re.compile(r"redirect\s*:\s*['\"]error['\"]"),
 }
 CLIENT_IDENTITY = {
-    "appointment-client.ts": "access.getAccessToken()",
-    "taranom-api.ts": "window.taranomSession?.getAccessToken()",
+    "appointment-client.ts": re.compile(r"access\\.getAccessToken\\(\\)"),
+    "taranom-api.ts": re.compile(
+        r"window\\.taranomSession\\?\\.getAccessToken(?:\\(\\)|\\?\\.\\(\\))"
+    ),
 }
 EXTERNAL_FETCH = re.compile(r"fetch\s*\(\s*['\"]https?://", re.IGNORECASE)
 
@@ -55,7 +57,7 @@ def inspect_source_tree(source_root: Path) -> list[str]:
     for name, content in client_text.items():
         if not any(marker in content for marker in API_MARKERS):
             continue
-        if CLIENT_IDENTITY[name] not in content:
+        if not CLIENT_IDENTITY[name].search(content):
             errors.append(f"API client does not obtain identity from its host: {name}")
         if not TOKEN_GATE.search(content):
             errors.append(f"API client does not fail closed without a token: {name}")
