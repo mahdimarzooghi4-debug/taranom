@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test';
 
+test('AI-GOV-01 readiness link navigates from the admin panel to the synthetic AI lab', async ({ page }) => {
+  await page.goto('/admin/ai-governance');
+  const labLink = page.getByRole('link', { name: 'آزمایشگاه هوش مصنوعی — فقط داده و کاندید آزمایشی' });
+  await expect(labLink).toBeVisible();
+  await labLink.click();
+  await expect(page).toHaveURL(/\/operations\/ai-lab$/);
+  await expect(page.getByRole('heading', { name: 'مدیریت آزمایشی Dataset و نسخه مدل' })).toBeVisible();
+});
+
 test('OPS-01 actual .NET HTTP serves 17 blocked dimensions into React', async ({ page }) => {
   const outside: string[] = [];
   page.on('request', req => { if (new URL(req.url()).origin !== 'http://127.0.0.1:4318') outside.push(req.url()); });
