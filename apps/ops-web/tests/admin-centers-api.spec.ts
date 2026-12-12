@@ -106,6 +106,12 @@ test('admin financial overview shows exactly six origins, unknown amounts and no
  await expect(page.getByRole('main')).not.toContainText(/12345678|۲۴۸٬۰۰۰٬۰۰۰|۲۴٬۸۰۰٬۰۰۰٬۰۰۰/);
  await page.getByRole('navigation',{name:'مسیرهای مرتبط'}).getByRole('link',{name:'صندوق‌های ترنم'}).click();
  await expect(page.getByRole('heading',{name:'صندوق‌های ترنم',exact:true})).toBeVisible();
+ const fundTable=page.getByRole('region',{name:'فهرست مفهومی صندوق‌ها'}).getByRole('table');
+ await expect(fundTable.locator('tbody tr')).toHaveCount(4);
+ for(const id of ['FND-01','FND-02','FND-03','FND-04']) await expect(fundTable.getByText(id,{exact:true})).toBeVisible();
+ for(const source of ['REV-01','REV-02','REV-03']) await expect(fundTable.getByText(source,{exact:true})).toBeVisible();
+ await expect(fundTable.locator('tbody tr').last()).toContainText('نگاشت مصوب ندارد');
+ await expect(fundTable.getByRole('cell',{name:'نامشخص',exact:true})).toHaveCount(4);
  await expect(page.getByRole('region',{name:'وضعیت اتصال'})).toContainText('چهار صندوق به معنی چهار کیف پول عضو نیست');
  const readiness=page.getByRole('region',{name:'پیش‌نیازهای اتصال'});
  await expect(readiness.locator('dt')).toHaveCount(16);
