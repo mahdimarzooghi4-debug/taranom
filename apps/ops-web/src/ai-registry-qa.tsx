@@ -362,6 +362,7 @@ export function OfflineAiQaApp(){
   <header><p>ترنم | فضای آزمایش داخلی AI</p><h1>مدیریت آزمایشی Dataset و نسخه مدل</h1>
    <p>SQLite واقعی در Backend محلی؛ آموزش Shadow فقط با داده ساختگی، بدون احراز هویت ادمین، داده سلامت یا استنتاج عملیاتی.</p></header>
   <main id="ai-content">
+   <nav aria-label="بازگشت به پنل مدیریت"><a href="/admin/ai-governance">بازگشت به حاکمیت هوش مصنوعی</a></nav>
    <section className="notice" role="note"><strong>Production / Stage: DENIED</strong>
     <p>این صفحه فقط با مراجع test: کار می‌کند. ثبت نسخه هرگز به معنی تأیید مدل نیست.</p></section>
    <section className="panel">
