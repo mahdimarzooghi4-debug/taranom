@@ -110,6 +110,14 @@ class WorkflowTrustTests(unittest.TestCase):
                     "run: echo '\${{ secrets.PRIVATE_TOKEN }}'")
         self.check("SECRET_EXPRESSION_FORBIDDEN")
 
+    def test_pinned_ubuntu_24_04_hosted_runner_accepted(self):
+        self.change("runs-on: ubuntu-latest", "runs-on: ubuntu-24.04")
+        self.check()
+
+    def test_unapproved_ubuntu_runner_rejected(self):
+        self.change("runs-on: ubuntu-latest", "runs-on: ubuntu-22.04")
+        self.check("UNAPPROVED_JOB_RUNNER")
+
     def test_unknown_hosted_runner_rejected(self):
         self.change("runs-on: ubuntu-latest", "runs-on: self-hosted")
         self.check("UNAPPROVED_JOB_RUNNER")

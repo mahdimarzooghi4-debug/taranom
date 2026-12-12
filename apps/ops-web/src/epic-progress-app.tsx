@@ -1,7 +1,7 @@
 import { useEffect,useMemo,useState } from 'react';
 
 type Capability={id:string;title:string;evidenceClass:'SYNTHETIC_INTERNAL'|
- 'DISCONNECTED_UI_ONLY'|'OFFLINE_POLICY_ONLY'|'NO_EVIDENCE';
+ 'DISCONNECTED_UI_ONLY'|'OFFLINE_POLICY_ONLY'|'EPHEMERAL_CI_INTEGRATION_ONLY'|'NO_EVIDENCE';
  codeRef:string|null;testRef:string|null;formallyAccepted:false};
 type Epic={id:string;label:string;capabilities:Capability[];missingExternalEvidence:string[]};
 type Dim={id:string;label:string;status:'BLOCKED_UNVERIFIED';missingEvidence:string[]};
@@ -13,13 +13,14 @@ type Snapshot={contract:'TRN-TECH-116';status:'DRAFT_EVIDENCE_CATALOG_ONLY';
  candidatesWithoutReferences:number;externalBlockersUnverified:17;
  sourceFingerprint:string;epics:Epic[];blockedDimensions:Dim[]};
 type Phase={kind:'LOADING'|'UNAVAILABLE'}|{kind:'CATALOG';snapshot:Snapshot};
-const known=['SYNTHETIC_INTERNAL','DISCONNECTED_UI_ONLY','OFFLINE_POLICY_ONLY','NO_EVIDENCE'];
+const known=['SYNTHETIC_INTERNAL','DISCONNECTED_UI_ONLY','OFFLINE_POLICY_ONLY','EPHEMERAL_CI_INTEGRATION_ONLY','NO_EVIDENCE'];
 const dimIds=[...Array.from({length:13},(_,i)=>'TRN-EP-'+String(i+1).padStart(2,'0')),
  'MARKET-PUBLIC','MARKET-SUPPORT','MARKET-CORPORATE','NATIONAL-COVERAGE'];
 const classNames:Record<string,string>={
  SYNTHETIC_INTERNAL:'کد و آزمون ساختگی',
  DISCONNECTED_UI_ONLY:'رابط جدا از سامانه واقعی',
  OFFLINE_POLICY_ONLY:'ابزار سیاست آفلاین',
+ EPHEMERAL_CI_INTEGRATION_ONLY:'آزمون یکپارچهٔ موقت CI',
  NO_EVIDENCE:'بدون ارجاع کد و آزمون'};
 function valid(value:unknown):value is Snapshot{
  if(!value||typeof value!=='object')return false;

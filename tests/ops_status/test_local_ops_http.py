@@ -52,18 +52,22 @@ def verify_release_dependencies():
     assert body["formalApprovalObserved"] is False
     assert body["blockedDomains"] == 17
     assert body["candidateCapabilities"] == 39
-    assert body["requiredOwnersUnassigned"] == 18
-    assert len(body["workItems"]) == 18
+    assert body["requiredOwnersUnassigned"] == 19
+    assert len(body["workItems"]) == 19
     assert len(body["engineeringCandidates"]) == 39
-    assert body["technicalReferencesPresent"] == 26
-    assert body["technicalReferencesMissing"] == 13
+    assert body["technicalReferencesPresent"] == 27
+    assert body["technicalReferencesMissing"] == 12
     assert len([x for x in body["engineeringCandidates"]
-                if x["evidenceLane"] == "MISSING_CODE_TEST_REFERENCE"]) == 13
+                if x["evidenceLane"] == "MISSING_CODE_TEST_REFERENCE"]) == 12
+    recovery = next(x for x in body["engineeringCandidates"] if x["id"] == "TRN-CAP-12-03")
+    assert recovery["evidenceClass"] == "EPHEMERAL_CI_INTEGRATION_ONLY"
+    assert recovery["codeRef"] == "tools/recovery/rehearse_ephemeral_postgres.py"
+    assert recovery["testRef"] == "tests/policy_checks/test_ephemeral_pg_recovery.py"
     assert all(x["engineeringReadiness"] == "NOT_ESTABLISHED"
                and x["formalAcceptanceObserved"] is False
                and x["relatedUnverifiedRequirements"] for x in body["engineeringCandidates"])
     assert len({x["id"] for x in body["engineeringCandidates"]}) == 39
-    assert len({x["requirement"] for x in body["workItems"]}) == 18
+    assert len({x["requirement"] for x in body["workItems"]}) == 19
     assert len(body["sourceFingerprint"]) == 64
     assert all(x["decisionOwner"] == "NOT_ASSIGNED"
                and x["evidenceStatus"] == "BLOCKED_UNVERIFIED"
@@ -80,7 +84,7 @@ def verify_release_dependencies():
     assert call("/operations/dependencies")[0] == 200
     assert call("/operations/dependencies", "POST")[0] == 405
     assert call("/operations/dependencies/approve")[0] == 404
-    print("PASS: real .NET 17-domain/18-requirement read-only unapproved dependency worklist")
+    print("PASS: real .NET 17-domain/19-requirement read-only unapproved dependency worklist")
 
 
 def verify_epic_progress():
@@ -103,7 +107,14 @@ def verify_epic_progress():
     assert all(len(e["capabilities"]) == 3 for e in body["epics"])
     assert len(body["blockedDimensions"]) == 17
     assert all(x["status"] == "BLOCKED_UNVERIFIED" for x in body["blockedDimensions"])
-    assert body["linkedNonProductionCodeTestPairs"] + body["candidatesWithoutReferences"] == 39
+    assert body["linkedNonProductionCodeTestPairs"] == 27
+    assert body["candidatesWithoutReferences"] == 12
+    recovery = next(c for e in body["epics"] for c in e["capabilities"]
+                    if c["id"] == "TRN-CAP-12-03")
+    assert recovery["evidenceClass"] == "EPHEMERAL_CI_INTEGRATION_ONLY"
+    assert recovery["codeRef"] == "tools/recovery/rehearse_ephemeral_postgres.py"
+    assert recovery["testRef"] == "tests/policy_checks/test_ephemeral_pg_recovery.py"
+    assert recovery["formallyAccepted"] is False
     assert len(body["sourceFingerprint"]) == 64
     assert headers.get("Cache-Control") == "no-store"
     assert headers.get("Access-Control-Allow-Origin") is None

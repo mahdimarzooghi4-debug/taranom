@@ -684,7 +684,7 @@ def inspect_workflow(path: Path) -> list[str]:
         if any(re.match(r"^    uses:", s) for s in job_lines):
             violations.add("UNAUTHORIZED_REUSABLE_JOB")
     job_count = len(job_names)
-    runner_count = sum(bool(re.fullmatch(r"    runs-on:\s+ubuntu-latest(?:\s+#.*)?", s))
+    runner_count = sum(bool(re.fullmatch(r"    runs-on:\s+ubuntu-(?:latest|24\.04)(?:\s+#.*)?", s))
                        for s in job_lines)
     if job_count < 1 or runner_count != job_count:
         violations.add("UNAPPROVED_JOB_RUNNER")
