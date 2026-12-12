@@ -107,6 +107,13 @@ test('admin financial overview shows exactly six origins, unknown amounts and no
  await page.getByRole('navigation',{name:'مسیرهای مرتبط'}).getByRole('link',{name:'صندوق‌های ترنم'}).click();
  await expect(page.getByRole('heading',{name:'صندوق‌های ترنم',exact:true})).toBeVisible();
  await expect(page.getByRole('region',{name:'وضعیت اتصال'})).toContainText('چهار صندوق به معنی چهار کیف پول عضو نیست');
+ const readiness=page.getByRole('region',{name:'پیش‌نیازهای اتصال'});
+ await expect(readiness.locator('dt')).toHaveCount(16);
+ for(const label of ['هویت حقوقی و مجوز','متولی و اختیار امضا','دارایی و ارزش‌گذاری','صورت مالی و رویداد تحقق','سهم ترنم و دورهٔ شناسایی','تسویه و تطبیق']) await expect(readiness.getByText(label,{exact:true})).toBeVisible();
+ for(const fund of ['صندوق توسعه درمان','صندوق توسعه سلامت','صندوق درآمد ثابت','صندوق نیکوکاری']) await expect(readiness.getByText(fund,{exact:true})).toBeVisible();
+ await expect(readiness).toContainText('مانده و سود قابل تأیید نیست');
+ await expect(readiness).toContainText('مانده، بازده و کارمزد قابل تأیید نیست');
+ await expect(page.locator('main input, main textarea, main select, main button')).toHaveCount(0);
  await page.goBack();await expect(table.locator('tbody tr')).toHaveCount(6);
  expect(calls).toBe(0);
 });
