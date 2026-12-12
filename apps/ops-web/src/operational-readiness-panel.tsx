@@ -11,6 +11,12 @@ const six=[
  ['REV-05','کارمزد فاکتور بیمارستانی'],
  ['REV-06','درآمد مستقیم ترنم (شامل حق عضویت)']
 ] as const;
+const fundRows=[
+ ['FND-01','صندوق توسعهٔ درمان','REV-01','سهم از سود؛ سند و درآمد نامشخص'],
+ ['FND-02','صندوق توسعهٔ سلامت','REV-02','سهم از سود؛ سند و درآمد نامشخص'],
+ ['FND-03','صندوق درآمد ثابت','REV-03','کش‌بک کارمزد؛ سند و درآمد نامشخص'],
+ ['FND-04','صندوق نیکوکاری','نگاشت مصوب ندارد','منبع درآمدی فرض نشده']
+] as const;
 const financialRequirements:Requirement[]=[
  ['رویدادهای شش منبع','برای هر منبع، مالک حسابداری، رویداد تحقق، تاریخ، ارز و واحد، تفکیک اصل سرمایه از سود عضو و سهم ترنم، جلوگیری از رویداد تکراری و زنجیره اصلاحات باید مستند شود.'],
  ['سهم ثابت و دوره شناسایی','درصد قابل تخصیص هر منبع و دوره شناسایی باید به‌صورت نسخه‌دار و با تأیید مسئول مالی ثبت شود؛ مثال‌های تاریخی نرخ اجرایی محسوب نمی‌شوند.'],
@@ -62,6 +68,10 @@ export function OperationalReadinessPanel({kind,pageKey,title,navigate}:{kind:Ki
  const section=Object.prototype.hasOwnProperty.call(registry,pageKey)?registry[pageKey]:unknown;
  return <div className="operational-readiness">
   <section className="figma-card" aria-label="وضعیت اتصال"><header><h2>وضعیت اتصال {title}</h2></header><p role="status">{section.description}</p></section>
+  {kind==='admin'&&pageKey==='funds'&&<section className="figma-card" aria-label="فهرست مفهومی صندوق‌ها"><header><h2>فهرست مفهومی صندوق‌ها</h2></header>
+   <p>این چهار عنوان، رجیستری حقوقی صندوق یا گزارش مالی نیستند. ماندهٔ واقعی برای همه نامشخص است؛ نگاشت درآمدی صندوق نیکوکاری نیز تأیید نشده.</p>
+   <div className="figma-table-wrap"><table><thead><tr><th>کد</th><th>عنوان مفهومی</th><th>منبع درآمد مرتبط</th><th>وضعیت درآمد</th><th>مانده</th></tr></thead><tbody>{fundRows.map(([id,label,source,status])=><tr key={id}><td><bdi>{id}</bdi></td><td>{label}</td><td><bdi>{source}</bdi></td><td>{status}</td><td>نامشخص</td></tr>)}</tbody></table></div>
+  </section>}
   {kind==='admin'&&pageKey==='finance'&&<section className="figma-card" aria-label="شش منبع درآمد"><header><h2>شش منبع درآمد مصوب</h2></header>
    <div className="figma-table-wrap"><table><thead><tr><th>کد منبع</th><th>منشأ</th><th>درآمد قابل تأیید</th></tr></thead><tbody>{six.map(([id,label])=><tr key={id}><td><bdi>{id}</bdi></td><td>{label}</td><td>نامشخص</td></tr>)}</tbody></table></div>
    <p>حق عضویت بخشی از منبع ششم است؛ پرداخت اشتراک به‌خودی‌خود افزایش اعتبار عضو نیست. این فهرست گزارش درآمد واقعی یا تأیید نرخ تخصیص نیست.</p>
