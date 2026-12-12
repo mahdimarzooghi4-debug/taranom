@@ -61,6 +61,10 @@ export function FigmaPortal({ kind }: { kind: PortalKind }) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     if (path === window.location.pathname) return;
+    if (!pages.some((item) => item.path === path)) {
+      window.location.assign(path);
+      return;
+    }
     window.history.pushState({}, '', path);
     setPage(pageKeyFor(kind, path));
     setMobileMenu(false);
