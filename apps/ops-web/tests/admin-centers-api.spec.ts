@@ -7,6 +7,9 @@ test('AI-GOV-01 readiness link navigates from the admin panel to the synthetic A
  await labLink.click();
  await expect(page).toHaveURL(/\/operations\/ai-lab$/);
  await expect(page.getByRole('heading',{name:'مدیریت آزمایشی Dataset و نسخه مدل'})).toBeVisible();
+ await page.getByRole('link',{name:'بازگشت به حاکمیت هوش مصنوعی'}).click();
+ await expect(page).toHaveURL(/\/admin\/ai-governance$/);
+ await expect(page.getByRole('link',{name:/آزمایشگاه هوش مصنوعی/})).toBeVisible();
 });
 type Center={centerRef:string;displayName:string;city:string;recordState:'ADMIN_DEFINED_UNVERIFIED';
  licensed:false;published:false;managerAssigned:false};
