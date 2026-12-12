@@ -113,7 +113,8 @@ test('admin financial overview shows exactly six origins, unknown amounts and no
  for(const fund of ['صندوق توسعه درمان','صندوق توسعه سلامت','صندوق درآمد ثابت','صندوق نیکوکاری']) await expect(readiness.getByText(fund,{exact:true})).toBeVisible();
  await expect(readiness).toContainText('مانده و سود قابل تأیید نیست');
  await expect(readiness).toContainText('مانده، بازده و کارمزد قابل تأیید نیست');
- await expect(page.locator('main input, main textarea, main select, main button')).toHaveCount(0);
+ await expect(page.locator('main input, main textarea, main select')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'عملیات در انتظار اتصال'})).toBeDisabled();
  await page.goBack();await expect(table.locator('tbody tr')).toHaveCount(6);
  expect(calls).toBe(0);
 });
