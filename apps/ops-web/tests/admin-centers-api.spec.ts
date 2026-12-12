@@ -1,4 +1,13 @@
 import {test,expect,type Page} from '@playwright/test';
+
+test('AI-GOV-01 readiness link navigates from the admin panel to the synthetic AI lab',async({page})=>{
+ await page.goto('/admin/ai-governance');
+ const labLink=page.getByRole('link',{name:/آزمایشگاه هوش مصنوعی/});
+ await expect(labLink).toBeVisible();
+ await labLink.click();
+ await expect(page).toHaveURL(/\/operations\/ai-lab$/);
+ await expect(page.getByRole('heading',{name:'مدیریت آزمایشی Dataset و نسخه مدل'})).toBeVisible();
+});
 type Center={centerRef:string;displayName:string;city:string;recordState:'ADMIN_DEFINED_UNVERIFIED';
  licensed:false;published:false;managerAssigned:false};
 async function auth(page:Page){await page.addInitScript(()=>{
