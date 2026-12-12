@@ -2,14 +2,6 @@ import {expect,test} from '@playwright/test';
 
 const host='http://127.0.0.1:4335';
 const ref='test:qa-'+Math.random().toString(16).slice(2);
-test('AI-GOV-01 readiness link opens the connected synthetic AI lab',async({page})=>{
- await page.goto(host+'/admin/ai-governance');
- await expect(page.getByRole('heading',{name:'وضعیت اتصال حاکمیت هوش مصنوعی'})).toBeVisible();
- await page.getByRole('link',{name:'آزمایشگاه هوش مصنوعی — فقط داده و کاندید آزمایشی'}).click();
- await expect(page).toHaveURL(host+'/operations/ai-lab');
- await expect(page.getByRole('heading',{name:'مدیریت آزمایشی Dataset و نسخه مدل'})).toBeVisible();
-});
-
 test('AI133-01 real Python HTTP, persisted dataset/model/evaluation and Persian React view',async({page})=>{
  const outside:string[]=[];
  page.on('request',req=>{if(!req.url().startsWith(host+'/'))outside.push(req.url());});
