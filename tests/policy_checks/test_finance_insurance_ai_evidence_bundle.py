@@ -1,5 +1,10 @@
 """TRN-TECH-320: aggregate intake is metadata review only."""
 import unittest
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "policy_checks"))
 
 from check_finance_insurance_ai_evidence_bundle import (
     OPERATIONAL_GATES, inspect_bundle,
