@@ -96,8 +96,9 @@ def inspect_manifest(manifest):
         state = row.get("state")
         if not isinstance(state, str) or state not in {"NOT_RECEIVED", "RECEIVED_UNREVIEWED"}:
             raise ValueError("UNSUPPORTED_EVIDENCE_STATE")
+        keys = set(row)
         allowed = SOURCE_BASE_FIELDS | (SOURCE_REQUIRED_FIELDS if state == "RECEIVED_UNREVIEWED" else set())
-        if set(row) != allowed:
+        if not SOURCE_BASE_FIELDS.issubset(keys) or not keys.issubset(allowed):
             raise ValueError("INVALID_SOURCE_ROW_FIELDS")
         by_code[code] = row
 
@@ -115,6 +116,9 @@ def inspect_manifest(manifest):
             state = "RECEIVED_UNREVIEWED"
             missing = []
             for field in sorted(SOURCE_REQUIRED_FIELDS):
+                if field not in row:
+                    missing.append(field)
+                    continue
                 value = row[field]
                 if field.endswith("_ref"):
                     valid = _valid_ref(value)
