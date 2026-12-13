@@ -82,14 +82,14 @@ def main(argv=None):
             read_insurance(args.insurance),
             read_ai(args.ai_governance),
         )
-        rendered = json.dumps(report, ensure_ascii=False, indent=2) + "\\n"
+        rendered = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
         if args.report_json:
             args.report_json.write_text(rendered, encoding="utf-8")
         else:
             sys.stdout.write(rendered)
         return 0
     except (OSError, ValueError):
-        sys.stderr.write("Evidence bundle could not be validated; private evidence content was not read.\\n")
+        sys.stderr.write("Evidence bundle could not be validated; private evidence content was not read.\n")
         return 2
 
 
