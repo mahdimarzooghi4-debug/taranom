@@ -66,7 +66,7 @@ def inspect_manifest(manifest):
     if not isinstance(pack, dict):
         raise ValueError("INVALID_PROVIDER_PACK")
     state = pack.get("state")
-    if state not in {"NOT_RECEIVED", "RECEIVED_UNREVIEWED"}:
+    if not isinstance(state, str) or state not in {"NOT_RECEIVED", "RECEIVED_UNREVIEWED"}:
         raise ValueError("UNSUPPORTED_EVIDENCE_STATE")
     allowed = BASE_FIELDS | (REQUIRED_FIELDS if state == "RECEIVED_UNREVIEWED" else set())
     if not BASE_FIELDS.issubset(pack) or not set(pack).issubset(allowed):
