@@ -83,6 +83,17 @@ jobs:
           JSON
           python3 tools/policy_checks/check_finance_evidence_intake.py "$tmp_manifest" --report-json TestResults/fullci-finance-intake-empty.json
           python3 -c "import json; r=json.load(open('TestResults/fullci-finance-intake-empty.json')); assert r['status']=='FINANCE_EVIDENCE_INCOMPLETE' and r['source_count']==6 and r['missing_field_count']==72 and not r['accounting_schedule_approved'] and not r['wallet_balance_available'] and not r['financial_execution_allowed'] and not r['insurance_decision_allowed'] and not r['national_release_allowed']"
+      - name: Validate INS-01 provider evidence intake without insurer access
+        run: |
+          python3 -m unittest discover -s tests/policy_checks -p 'test_insurance_evidence_intake.py' -v
+          mkdir -p TestResults
+          tmp_manifest="$(mktemp)"
+          trap 'rm -f "$tmp_manifest"' EXIT
+          cat > "$tmp_manifest" <<'JSON'
+          {"schema_version":1,"contract":"TRN-TECH-318","package_ref":"intake:ci-empty","provider_pack":{"state":"NOT_RECEIVED"}}
+          JSON
+          python3 tools/policy_checks/check_insurance_evidence_intake.py "$tmp_manifest" --report-json TestResults/fullci-insurance-intake-empty.json
+          python3 -c "import json; r=json.load(open('TestResults/fullci-insurance-intake-empty.json')); assert r['status']=='INSURANCE_EVIDENCE_INCOMPLETE' and r['provider_state']=='NOT_RECEIVED' and r['missing_field_count']==27 and not r['provider_licence_verified'] and not r['member_consent_verified'] and not r['live_insurer_connection_allowed'] and not r['insurance_decision_allowed'] and not r['wallet_adjustment_allowed'] and not r['payment_allowed'] and not r['national_release_allowed']"
       # Sprint59 tests keep all actual private target files outside GitHub Actions.
       - name: Verify external identity TLS preflight contract without network or provider
         run: |
