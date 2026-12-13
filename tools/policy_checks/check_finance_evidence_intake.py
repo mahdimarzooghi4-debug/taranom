@@ -33,11 +33,11 @@ SOURCE_REQUIRED_FIELDS = {
     "correction_rule_ref",
     "document_version",
 }
-REF = re.compile(r"(?:intake|owner|evidence|event|rule|contract):[A-Za-z0-9][A-Za-z0-9._:/-]{1,119}\\Z")
-TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}\\Z")
-CURRENCY = re.compile(r"[A-Z]{3,8}\\Z")
-VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}\\Z")
-DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\\Z")
+REF = re.compile(r"(?:intake|owner|evidence|event|rule|contract):[A-Za-z0-9][A-Za-z0-9._:/-]{1,119}\Z")
+TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}\Z")
+CURRENCY = re.compile(r"[A-Z]{3,8}\Z")
+VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}\Z")
+DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 
 
 def _unique_pairs(pairs):
@@ -166,14 +166,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         report = inspect_manifest(read_manifest(args.manifest))
-        rendered = json.dumps(report, ensure_ascii=False, indent=2) + "\\n"
+        rendered = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
         if args.report_json:
             args.report_json.write_text(rendered, encoding="utf-8")
         else:
             sys.stdout.write(rendered)
         return 0
     except (OSError, ValueError):
-        sys.stderr.write("FIN-01 intake could not be validated; private evidence content was not read.\\n")
+        sys.stderr.write("FIN-01 intake could not be validated; private evidence content was not read.\n")
         return 2
 
 
