@@ -74,7 +74,8 @@ def inspect_manifest(manifest):
     """Return missing FIN-01 metadata; never return an approval or money result."""
     if not isinstance(manifest, dict) or set(manifest) != ROOT_FIELDS:
         raise ValueError("INVALID_MANIFEST_SCHEMA")
-    if manifest["schema_version"] != 1 or manifest["contract"] != CONTRACT:
+    if (not isinstance(manifest["schema_version"], int) or isinstance(manifest["schema_version"], bool)
+            or manifest["schema_version"] != 1 or manifest["contract"] != CONTRACT):
         raise ValueError("UNSUPPORTED_INTAKE_CONTRACT")
     package_ref = manifest["package_ref"]
     if not _valid_ref(package_ref) or not package_ref.startswith("intake:"):
@@ -88,12 +89,12 @@ def inspect_manifest(manifest):
         if not isinstance(row, dict):
             raise ValueError("INVALID_SOURCE_ROW")
         code = row.get("code")
-        if code not in SOURCE_CODES:
+        if not isinstance(code, str) or code not in SOURCE_CODES:
             raise ValueError("UNKNOWN_REVENUE_SOURCE")
         if code in by_code:
             raise ValueError("DUPLICATE_REVENUE_SOURCE")
         state = row.get("state")
-        if state not in {"NOT_RECEIVED", "RECEIVED_UNREVIEWED"}:
+        if not isinstance(state, str) or state not in {"NOT_RECEIVED", "RECEIVED_UNREVIEWED"}:
             raise ValueError("UNSUPPORTED_EVIDENCE_STATE")
         allowed = SOURCE_BASE_FIELDS | (SOURCE_REQUIRED_FIELDS if state == "RECEIVED_UNREVIEWED" else set())
         if set(row) != allowed:
