@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "contract": "TRN-TECH-318",
+  "package_ref": "intake:replace-with-private-batch-id",
+  "provider_pack": {
+    "state": "NOT_RECEIVED"
+  }
+}
