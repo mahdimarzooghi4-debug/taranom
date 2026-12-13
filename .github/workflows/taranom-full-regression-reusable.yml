@@ -94,6 +94,17 @@ jobs:
           JSON
           python3 tools/policy_checks/check_insurance_evidence_intake.py "$tmp_manifest" --report-json TestResults/fullci-insurance-intake-empty.json
           python3 -c "import json; r=json.load(open('TestResults/fullci-insurance-intake-empty.json')); assert r['status']=='INSURANCE_EVIDENCE_INCOMPLETE' and r['provider_state']=='NOT_RECEIVED' and r['missing_field_count']==27 and not r['provider_licence_verified'] and not r['member_consent_verified'] and not r['live_insurer_connection_allowed'] and not r['insurance_decision_allowed'] and not r['wallet_adjustment_allowed'] and not r['payment_allowed'] and not r['national_release_allowed']"
+      - name: Validate AI-01 to AI-04 governance evidence without clinical data
+        run: |
+          python3 -m unittest discover -s tests/policy_checks -p 'test_ai_governance_evidence_intake.py' -v
+          mkdir -p TestResults
+          tmp_manifest="$(mktemp)"
+          trap 'rm -f "$tmp_manifest"' EXIT
+          cat > "$tmp_manifest" <<'JSON'
+          {"schema_version":1,"contract":"TRN-TECH-319","package_ref":"intake:ci-empty","packs":[]}
+          JSON
+          python3 tools/policy_checks/check_ai_governance_evidence_intake.py "$tmp_manifest" --report-json TestResults/fullci-ai-governance-intake-empty.json
+          python3 -c "import json; r=json.load(open('TestResults/fullci-ai-governance-intake-empty.json')); assert r['status']=='AI_GOVERNANCE_EVIDENCE_INCOMPLETE' and r['pack_count']==5 and r['missing_field_count']==38 and not r['real_data_training_allowed'] and not r['candidate_review_ready'] and not r['joint_medical_technical_approval_recorded'] and not r['human_activation_authorized'] and not r['production_inference_allowed'] and not r['national_release_allowed']"
       # Sprint59 tests keep all actual private target files outside GitHub Actions.
       - name: Verify external identity TLS preflight contract without network or provider
         run: |
