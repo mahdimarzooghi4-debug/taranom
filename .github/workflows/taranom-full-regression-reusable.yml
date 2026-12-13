@@ -109,20 +109,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests/policy_checks -p 'test_finance_insurance_ai_evidence_bundle.py' -v
           mkdir -p TestResults
-          fin_manifest="$(mktemp)"
-          ins_manifest="$(mktemp)"
-          ai_manifest="$(mktemp)"
-          trap 'rm -f "$fin_manifest" "$ins_manifest" "$ai_manifest"' EXIT
-          cat > "$fin_manifest" <<'JSON'
-          {"schema_version":1,"contract":"TRN-TECH-317","package_ref":"intake:ci-finance","sources":[]}
-          JSON
-          cat > "$ins_manifest" <<'JSON'
-          {"schema_version":1,"contract":"TRN-TECH-318","package_ref":"intake:ci-insurance","provider_pack":{"state":"NOT_RECEIVED"}}
-          JSON
-          cat > "$ai_manifest" <<'JSON'
-          {"schema_version":1,"contract":"TRN-TECH-319","package_ref":"intake:ci-ai","packs":[]}
-          JSON
-          python3 tools/policy_checks/check_finance_insurance_ai_evidence_bundle.py --finance "$fin_manifest" --insurance "$ins_manifest" --ai-governance "$ai_manifest" --report-json TestResults/fullci-fin-ins-ai-bundle.json
+          python3 tools/policy_checks/check_finance_insurance_ai_evidence_bundle.py --finance docs/governance/templates/fin01-evidence-intake.template.json --insurance docs/governance/templates/ins01-evidence-intake.template.json --ai-governance docs/governance/templates/ai-governance-evidence-intake.template.json --report-json TestResults/fullci-fin-ins-ai-bundle.json
           python3 -c "import json; r=json.load(open('TestResults/fullci-fin-ins-ai-bundle.json')); assert r['status']=='EVIDENCE_METADATA_INCOMPLETE' and r['lanes']['finance']['missing_field_count']==72 and r['lanes']['insurance']['missing_field_count']==27 and r['lanes']['ai_governance']['missing_field_count']==38 and not any(r['operational_gates'].values()) and not r['evidence_truth_verified'] and not r['human_owner_review_recorded']"
       # Sprint59 tests keep all actual private target files outside GitHub Actions.
       - name: Verify external identity TLS preflight contract without network or provider
