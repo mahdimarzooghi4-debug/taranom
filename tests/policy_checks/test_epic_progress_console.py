@@ -112,6 +112,9 @@ class ConsoleTests(unittest.TestCase):
         text = self.html.read_text()
         self.assertIn("IdentityProofingReview.cs", text)
         self.assertIn("IdentityProofingReviewTests.cs", text)
+        self.assertIn("rehearse_ephemeral_postgres.py", text)
+        self.assertIn("test_ephemeral_pg_recovery.py", text)
+        self.assertIn("آزمون یکپارچهٔ موقت CI", text)
         self.assertIn("NOT_VERIFIED", text)
         self.assertNotIn("PRODUCTION_READY", text)
 
@@ -213,8 +216,8 @@ class ConsoleTests(unittest.TestCase):
         assessment, draft, blockers = console.load_verified(self.root)
         self.assertIsNone(assessment["overall_implementation_completion_pct"])
         self.assertFalse(assessment["national_release_allowed"])
-        self.assertEqual(assessment["references_to_test_only_or_disconnected_code"], 26)
-        self.assertEqual(assessment["capabilities_without_code_test_links"], 13)
+        self.assertEqual(assessment["references_to_test_only_or_disconnected_code"], 27)
+        self.assertEqual(assessment["capabilities_without_code_test_links"], 12)
         self.assertEqual(len(draft["capabilities"]), 39)
         self.assertEqual(len(blockers["items"]), 17)
 

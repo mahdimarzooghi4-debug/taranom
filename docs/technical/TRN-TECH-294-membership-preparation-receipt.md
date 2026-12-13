@@ -1,0 +1,13 @@
+# TRN-TECH-294 — Owner membership preparation receipt (Sprint 272 candidate slice)
+
+Parent 1cd3486360107cef351977fe49b0c36089e2ca23, PR #298; exact-parent full regression 14/14 and Figma integration 2/2 succeeded. Technical self-review COMMENTED #6282824382, not human acceptance.
+
+## Contract
+A self-authenticated account owner may explicitly record a nonbinding preparation receipt referring to an existing persisted self-declared profile revision. This is a technical draft capability only; not a formal membership application, payment request, official activation, verified identity, medical/financial entitlement, consent or payer selection. No new business eligibility rules. TRN-BIZ-015/016/017/018/019/024/029 and TRN-TECH-293 remain governing boundaries.
+
+- GET /api/v1/me/membership-preparation returns currentProfileRevision and latest owner draft or null, from one PostgreSQL statement. Optional exact requestId selector, no other selectors. Exact owner and issuer from authenticated session. Response allowlist: draft requestId, profileRevision, createdAt. No personal data duplicated.
+- POST same route: explicit requestId and expectedProfileRevision only. Reject unknown JSON fields, query selectors, empty UUID, nonpositive revision. Require exact existing profile revision (technical linkage, not eligibility). Use the same PostgreSQL transaction advisory lock as profile changes. One immutable receipt per owner/profile revision; same ID/revision returns identical receipt, changed payload or distinct ID for an existing revision conflicts. Profile edits do not rewrite old receipts; newer revision can create a new receipt. No membership or grant mutation. No automatic writes.
+- UI confirms saved draft with independent exact GET, even if POST acknowledgment is lost. No retry until exact absence is read; same ID and payload on explicit retry. Stale profile or malformed/mismatched response fails closed. Refresh clears old owner data. No local storage. Browser tests use intercepted responses; HTTP tests use existing PostgreSQL fixture.
+
+## Boundaries
+No pricing, payer assignment, identity provider, official membership, renewal, coverage, wallet, 90-day clock start or production authorization. The one-receipt-per-profile-revision constraint is technical deduplication, not a limit on membership applications. Retention and deletion policy, operational authority, approved activation conditions, verified funding, production privacy review and Figma pixel parity remain unresolved. No new deployment or release authority. Exact-head full CI and technical review required before further scope.

@@ -22,6 +22,7 @@ EVIDENCE_LABELS = {
     "SYNTHETIC_INTERNAL": "فقط کد/آزمون داخلی و ساختگی",
     "DISCONNECTED_UI_ONLY": "صرفاً رابط وب غیرمتصل",
     "OFFLINE_POLICY_ONLY": "ابزار سیاست‌سنجی آفلاین",
+    "EPHEMERAL_CI_INTEGRATION_ONLY": "آزمون یکپارچهٔ موقت CI",
     "NO_EVIDENCE": "فاقد ارجاع کد و آزمون",
 }
 OTHER_DIMENSIONS = (
@@ -214,6 +215,7 @@ def render_html(assessment: dict, registry: dict, national: dict, digest: str) -
 <option value="SYNTHETIC_INTERNAL">فقط کد و آزمون ساختگی</option>
 <option value="DISCONNECTED_UI_ONLY">رابط وب غیرمتصل</option>
 <option value="OFFLINE_POLICY_ONLY">ابزار آفلاین سیاست‌سنجی</option>
+<option value="EPHEMERAL_CI_INTEGRATION_ONLY">آزمون یکپارچهٔ موقت CI</option>
 </select></div></div>
 <p id="filter-result" role="status" aria-live="polite">۱۳ Epic و ۳۹ قابلیت پیشنهادی؛ پذیرش عملیاتی تأیید نشده.</p>
 </section>

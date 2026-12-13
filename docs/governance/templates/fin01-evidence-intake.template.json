@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "contract": "TRN-TECH-317",
+  "package_ref": "intake:replace-with-private-batch-id",
+  "sources": [
+    {
+      "code": "REV-01",
+      "state": "NOT_RECEIVED"
+    },
+    {
+      "code": "REV-02",
+      "state": "NOT_RECEIVED"
+    },
+    {
+      "code": "REV-03",
+      "state": "NOT_RECEIVED"
+    },
+    {
+      "code": "REV-04",
+      "state": "NOT_RECEIVED"
+    },
+    {
+      "code": "REV-05",
+      "state": "NOT_RECEIVED"
+    },
+    {
+      "code": "REV-06",
+      "state": "NOT_RECEIVED"
+    }
+  ]
+}

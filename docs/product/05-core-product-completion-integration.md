@@ -1,0 +1,7 @@
+# Core product completion — integration baseline
+
+Status: development only; no release approval.
+
+Preserve both independently green changes from PR #296 (6864ec38531295772b6845ae808c442e723075c3, notifications) and #297 (d58d3f18ec7373996d952ab1d8c75fc8f288c8b0, label search), common parent #295 (be66ae9211f9a87d0db48f40058d18179f1ca23b). The sole overlapping file is taranom-api.ts; retain notification validation and add the search query option. Combined CI is required; individual runs do not establish combined correctness. Both historical Sprint 270 / TRN-TECH-292 documents retain their identifiers and distinct filenames.
+
+Prioritize substantive end-to-end member lifecycle, clinical records/care coordination, financial/wallet contracts, insurer integration, internal AI, support-institution operations, and live panel/Android integration rather than further invitation UI refinements. Start with repository-authorized contract slices and tests. Do not invent identity/activation rules, clinical protocols, financial formulae, provider credentials or training rights. Distinguish implemented internal workflows from external activation prerequisites. Update capability evidence against exact code and tests, not sprint count. Preserve comprehensive day-one scope (TRN-BIZ-030), no external AI (TRN-BIZ-037) and deny-by-default national launch. No merge to main, Ready for Review, Stage, formal QA Gate, Release or Production without separate authorization.

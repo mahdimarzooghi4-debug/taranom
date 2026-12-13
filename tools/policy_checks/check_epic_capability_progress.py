@@ -21,7 +21,7 @@ CAP_KEYS = frozenset({"epic_id", "capability_id", "capability", "decision_refs",
 ALL_EPICS = [f"TRN-EP-{n:02d}" for n in range(1, 14)]
 MARKETS = {"MARKET-PUBLIC", "MARKET-SUPPORT", "MARKET-CORPORATE", "NATIONAL-COVERAGE"}
 ALLOWED_SCOPES = {"SYNTHETIC_INTERNAL", "DISCONNECTED_UI_ONLY",
-                  "OFFLINE_POLICY_ONLY", "NO_EVIDENCE"}
+                  "OFFLINE_POLICY_ONLY", "EPHEMERAL_CI_INTEGRATION_ONLY", "NO_EVIDENCE"}
 CAP = re.compile(r"TRN-CAP-(\d{2})-(0[1-3])\Z")
 DEC = re.compile(r"TRN-BIZ-\d{3}\Z")
 MAX_BYTES = 128 * 1024
@@ -155,6 +155,9 @@ def inspect(root: Path) -> dict:
                 if cap["evidence_class"] == "DISCONNECTED_UI_ONLY" and not code.startswith("apps/"):
                     raise ValueError("EVIDENCE_CLASS_REFERENCE_MISMATCH")
                 if cap["evidence_class"] == "OFFLINE_POLICY_ONLY" and not code.startswith("tools/"):
+                    raise ValueError("EVIDENCE_CLASS_REFERENCE_MISMATCH")
+                if cap["evidence_class"] == "EPHEMERAL_CI_INTEGRATION_ONLY" and (
+                        not code.startswith("tools/") or not test.startswith("tests/")):
                     raise ValueError("EVIDENCE_CLASS_REFERENCE_MISMATCH")
                 if cap["evidence_class"] == "SYNTHETIC_INTERNAL" and not code.startswith("src/"):
                     raise ValueError("EVIDENCE_CLASS_REFERENCE_MISMATCH")
