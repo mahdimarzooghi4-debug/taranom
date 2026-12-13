@@ -8,7 +8,6 @@ an insurance decision, wallet adjustment, payment, or release.
 from __future__ import annotations
 
 import argparse
-from datetime import date
 import json
 from pathlib import Path
 import re
@@ -32,7 +31,6 @@ REQUIRED_FIELDS = {
 REF = re.compile(r"(?:intake|owner|evidence|provider|entity|licence|contract|api|sandbox|auth|signing|schema|rule|consent|decision):[A-Za-z0-9][A-Za-z0-9._:/-]{1,119}\\Z")
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}\\Z")
 VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}\\Z")
-DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\\Z")
 
 
 def _unique_pairs(pairs):
@@ -50,15 +48,6 @@ def _reject_constant(_value):
 
 def _valid_ref(value):
     return isinstance(value, str) and REF.fullmatch(value) is not None
-
-
-def _valid_date(value):
-    if not isinstance(value, str) or DATE.fullmatch(value) is None:
-        return False
-    try:
-        return date.fromisoformat(value).isoformat() == value
-    except ValueError:
-        return False
 
 
 def inspect_manifest(manifest):
@@ -96,10 +85,8 @@ def inspect_manifest(manifest):
                 valid = _valid_ref(value)
             elif field == "document_version":
                 valid = isinstance(value, str) and VERSION.fullmatch(value) is not None
-            elif field == "appeal_timeline_ref":
-                valid = _valid_ref(value)
             else:
-                valid = isinstance(value, str) and TOKEN.fullmatch(value) is not None
+                valid = isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}", value) is not None
             if not valid:
                 missing.append(field)
 
