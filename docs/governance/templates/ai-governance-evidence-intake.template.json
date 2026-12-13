@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "contract": "TRN-TECH-319",
+  "package_ref": "intake:replace-with-private-batch-id",
+  "packs": [
+    {
+      "code": "DATA",
+      "state": "NOT_RECEIVED"
+    },
+    {
+      "code": "CLINICAL",
+      "state": "NOT_RECEIVED"
+    },
+    {
+      "code": "RUNTIME",
+      "state": "NOT_RECEIVED"
+    },
+    {
+      "code": "EVALUATION",
+      "state": "NOT_RECEIVED"
+    },
+    {
+      "code": "REVIEW",
+      "state": "NOT_RECEIVED"
+    }
+  ]
+}
